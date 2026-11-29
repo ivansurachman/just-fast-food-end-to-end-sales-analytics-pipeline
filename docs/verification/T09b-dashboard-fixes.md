@@ -123,7 +123,27 @@ Stored settings on the card (via `percent_settings("coverage", y_min=0.9, y_max=
 ```
 
 Daily coverage over the 48 days ranges from **98.3%** (118 of 120 expected branch-days) to **100%**, so
-the 90% floor leaves room for a gap and the line is not glued to the top of a 0-100% band. Description:
+the 90% floor leaves room for a gap and the line is not glued to the top of a 0-100% band:
+
+```
+with daily as (
+    select order_date,
+        count(*) filter (where is_expected) as expected_branch_days,
+        count(*) filter (where is_expected and orders_received > 0) as received_branch_days
+    from mart_branch_coverage
+    where order_date >= date '2026-10-01'
+    group by order_date
+)
+select min(received_branch_days), max(received_branch_days),
+       min(expected_branch_days), max(expected_branch_days), count(*)
+from daily;
+
+ min_received | max_received | min_expected | max_expected | days
+--------------+--------------+--------------+--------------+------
+          118 |          120 |          120 |          120 |   48
+```
+
+Description:
 "The y axis starts at 90%: one missing branch-day out of 120 is a gap of less than one point." The
 rendered axis is Ivan's browser check; the stored settings are what the script owns.
 
@@ -224,6 +244,18 @@ in `docs/verification/T06-p1.md`, `docs/verification/T08-docs.md`,
 
 Not taken, per item 9. The five PNGs in `docs/slides/img/` are the T09 ones and predate the new
 heights and the renamed hourly card; Ivan takes the replacements in a normal browser.
+
+## Review follow-up (2026-11-29)
+
+The reviewer accepted the four focus points (margin without UNKNOWN, average per weekday, no averaged
+ratio, AOV description matches the diagnosis) and raised two nits:
+
+- The 98.3% coverage figure had no quoted query; section 4 now carries the query and its output
+  (118 of 120 expected branch-days).
+- Two cards from T09 ("Orders by channel", "Top 10 branches by net sales") sum every loaded day, so
+  the 2026-09-30 late-arrival partition is included. This is the documented exception in the README
+  ("21 of the 23 cards carry a fixed date"), and the Metabase date parameter that would fix it is on
+  `docs/later.md`; it is outside T09b's nine items, so the cards stay as they are.
 
 ## Checks
 
