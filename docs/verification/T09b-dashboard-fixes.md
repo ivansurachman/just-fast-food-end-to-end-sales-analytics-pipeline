@@ -67,7 +67,47 @@ The step is **2026-10-14 to 2026-10-15** (+5.9%), inside the ten dates 2026-10-0
 card SQL is untouched; only a sentence went into its description.
 
 AOV per day, per channel and per promo presence (`mart_sales_day_branch_channel` and
-`mart_promo_day`):
+`mart_promo_day`). The table is the output of this query (psql, database `analytics`):
+
+```sql
+with sales as (
+    select
+        order_date,
+        round(sum(net_amount)::numeric / nullif(sum(completed_orders), 0)) as all_channels,
+        round(sum(net_amount) filter (where channel_key = 'offline_dine_in')::numeric
+              / nullif(sum(completed_orders) filter (where channel_key = 'offline_dine_in'), 0))
+            as dine_in,
+        round(sum(net_amount) filter (where channel_key = 'offline_takeaway')::numeric
+              / nullif(sum(completed_orders) filter (where channel_key = 'offline_takeaway'), 0))
+            as takeaway,
+        round(sum(net_amount) filter (where channel_key = 'grabfood')::numeric
+              / nullif(sum(completed_orders) filter (where channel_key = 'grabfood'), 0)) as grabfood,
+        round(sum(net_amount) filter (where channel_key = 'gofood')::numeric
+              / nullif(sum(completed_orders) filter (where channel_key = 'gofood'), 0)) as gofood,
+        round(sum(net_amount) filter (where channel_key = 'shopeefood')::numeric
+              / nullif(sum(completed_orders) filter (where channel_key = 'shopeefood'), 0)) as shopeefood
+    from mart_sales_day_branch_channel
+    where order_date between date '2026-10-09' and date '2026-10-18'
+    group by 1
+), promo as (
+    select
+        order_date,
+        round(sum(net_amount) filter (where promo_key = 'NONE')::numeric
+              / nullif(sum(order_count) filter (where promo_key = 'NONE'), 0)) as no_promo,
+        round(sum(net_amount) filter (where promo_key <> 'NONE')::numeric
+              / nullif(sum(order_count) filter (where promo_key <> 'NONE'), 0)) as with_promo,
+        round(100.0 * sum(order_count) filter (where promo_key = 'PRM-06')
+              / nullif(sum(order_count), 0), 1) as prm06_share
+    from mart_promo_day
+    where order_date between date '2026-10-09' and date '2026-10-18'
+    group by 1
+)
+select s.order_date, s.all_channels, s.dine_in, s.takeaway, s.grabfood, s.gofood, s.shopeefood,
+       p.no_promo, p.with_promo, p.prm06_share
+from sales as s
+join promo as p using (order_date)
+order by 1
+```
 
 | date | all | dine-in | takeaway | grabfood | gofood | shopeefood | no promo | with promo | PRM-06 share |
 |---|---|---|---|---|---|---|---|---|---|
@@ -91,6 +131,23 @@ Same weekday before and after (Thursday), and where the money went:
 2026-10-15   67601         69024            1422              0%    (first day after)
 change       +3776          -122           -3899
 ```
+
+The per-order columns in that block come from:
+
+```sql
+select
+    order_date,
+    round(sum(net_amount)::numeric / nullif(sum(completed_orders), 0)) as aov,
+    round(sum(gross_amount)::numeric / nullif(sum(completed_orders), 0)) as gross_per_order,
+    round(sum(discount_amount)::numeric / nullif(sum(completed_orders), 0)) as discount_per_order
+from mart_sales_day_branch_channel
+where order_date between date '2026-10-08' and date '2026-10-16'
+group by 1
+order by 1
+```
+
+and the PRM-06 share is `sum(order_count) filter (where promo_key = 'PRM-06')` over
+`sum(order_count)` on `mart_promo_day` for the same dates.
 
 Gross per order is flat (69,146 to 69,024); the whole step is the discount that disappears. On the
 last promo day PRM-06 carried 18.7% of orders at 20,935 discount each, which is 3,915 per order across
