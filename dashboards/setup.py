@@ -91,16 +91,51 @@ def percent_settings(
     return settings
 
 
-def compact_settings(column: str) -> dict[str, Any]:
-    """Metabase settings for a rupiah axis: compact units and an automatic range.
+def rupiah_axis_settings(
+    column: str, *, scale: float, suffix: str, decimals: int
+) -> dict[str, Any]:
+    """Metabase settings for a rupiah axis in a short unit, labelled as rupiah.
 
-    The axis of a rupiah chart otherwise carries ten digits per label; the compact style turns
-    650,000,000 into 650M and 1,200,000,000 into 1.2B. Only charts take it: a table keeps the whole
-    rupiah, which is what a reader copies out of it.
+    Metabase v0.65 has no compact number style on a column: `number_style: "compact"` is ignored by
+    the axis formatter (it falls back to the full number, verified in the browser on 2026-11-29).
+    Multiplying by `scale`, appending `suffix` and marking the value as currency is the supported
+    route: 650,000,000 with `scale=1e-9, suffix=" B"` reads "Rp 0.65 B", and the axis ticks carry
+    the same unit. Only charts take the scale; a table keeps the whole rupiah (see
+    `rupiah_table_settings`), which is what a reader copies out of it.
     """
     return {
-        "column_settings": {f'["name","{column}"]': {"number_style": "compact"}},
+        "column_settings": {
+            f'["name","{column}"]': {
+                "number_style": "currency",
+                "currency": "IDR",
+                "currency_style": "symbol",
+                "scale": scale,
+                "suffix": suffix,
+                "decimals": decimals,
+            }
+        },
         "graph.y_axis.auto_range": True,
+    }
+
+
+def rupiah_table_settings(*columns: str) -> dict[str, Any]:
+    """Metabase settings for rupiah columns of a table: the unit in the header, plain numbers below.
+
+    Every cell carries a whole rupiah amount; repeating "Rp" in each one crowds a half-width table.
+    `currency_in_header` puts the unit once, in the column heading, and leaves the cells as the
+    numbers a reader copies.
+    """
+    return {
+        "column_settings": {
+            f'["name","{column}"]': {
+                "number_style": "currency",
+                "currency": "IDR",
+                "currency_style": "symbol",
+                "currency_in_header": True,
+                "decimals": 0,
+            }
+            for column in columns
+        }
     }
 
 
@@ -125,7 +160,7 @@ PAGES: Final = (
                 0,
                 0,
                 24,
-                settings=compact_settings("net_sales"),
+                settings=rupiah_axis_settings("net_sales", scale=1e-9, suffix=" B", decimals=2),
             ),
             CardSpec("Completed orders", "completed_orders.sql", "bar", 6, 0),
             CardSpec(
@@ -134,7 +169,9 @@ PAGES: Final = (
                 "line",
                 6,
                 12,
-                settings=compact_settings("average_order_value"),
+                settings=rupiah_axis_settings(
+                    "average_order_value", scale=1e-3, suffix=" k", decimals=1
+                ),
                 description=(
                     "The step on 15 Oct is the birthday promotion (25% off, 2026-10-01 to "
                     "2026-10-14) ending: discount per order fell from about Rp 5.3k to Rp 1.4k "
@@ -168,7 +205,8 @@ PAGES: Final = (
                 "table",
                 18,
                 12,
-                size_y=9,
+                size_y=11,
+                settings=rupiah_table_settings("net_sales"),
             ),
         ),
     ),
@@ -183,7 +221,7 @@ PAGES: Final = (
                 "bar",
                 0,
                 0,
-                settings=compact_settings("net_sales"),
+                settings=rupiah_axis_settings("net_sales", scale=1e-9, suffix=" B", decimals=2),
             ),
             CardSpec(
                 "Net sales share by channel",
@@ -200,12 +238,16 @@ PAGES: Final = (
                 6,
                 0,
                 24,
+                size_y=7,
+                settings=rupiah_table_settings(
+                    "net_sales", "cogs_amount", "commission_amount", "contribution_margin"
+                ),
             ),
             CardSpec(
                 "Channel contribution margin %",
                 "channel_contribution_margin_pct.sql",
                 "bar",
-                12,
+                13,
                 0,
                 settings=percent_settings("contribution_margin_pct"),
             ),
@@ -213,9 +255,10 @@ PAGES: Final = (
                 "Net sales per branch-day",
                 "net_sales_per_branch_day.sql",
                 "table",
+                13,
                 12,
-                12,
-                size_y=10,
+                size_y=12,
+                settings=rupiah_table_settings("net_sales_per_branch_day"),
                 description=(
                     "Net sales per expected branch-day, the ten highest and ten lowest branches, "
                     "in whole rupiah."
@@ -244,7 +287,7 @@ PAGES: Final = (
                     "(7, or 6 for Wednesday), so the weekdays share one scale."
                 ),
             ),
-            CardSpec("Peak-hour load per branch", "peak_hour_load.sql", "table", 6, 0, size_y=9),
+            CardSpec("Peak-hour load per branch", "peak_hour_load.sql", "table", 6, 0, size_y=11),
             CardSpec(
                 "Branch reporting coverage",
                 "branch_reporting_coverage.sql",
@@ -271,7 +314,7 @@ PAGES: Final = (
                 "bar",
                 0,
                 12,
-                settings=compact_settings("line_amount"),
+                settings=rupiah_axis_settings("line_amount", scale=1e-9, suffix=" B", decimals=2),
             ),
             CardSpec(
                 "Item sales share",
@@ -287,7 +330,8 @@ PAGES: Final = (
                 "table",
                 6,
                 12,
-                size_y=9,
+                size_y=11,
+                settings=rupiah_table_settings("line_amount", "line_cogs", "gross_margin"),
                 description=(
                     "The UNKNOWN menu item is excluded: it has revenue but no cost of goods, so "
                     "its 100% margin is an artefact."
@@ -297,7 +341,7 @@ PAGES: Final = (
                 "Item gross margin %",
                 "item_gross_margin_pct.sql",
                 "bar",
-                15,
+                17,
                 0,
                 24,
                 settings=percent_settings("gross_margin_pct"),
@@ -321,12 +365,20 @@ PAGES: Final = (
                 0,
                 settings=percent_settings("discount_rate"),
             ),
-            CardSpec("Promo AOV", "promo_aov.sql", "table", 0, 12),
+            CardSpec(
+                "Promo AOV",
+                "promo_aov.sql",
+                "table",
+                0,
+                12,
+                size_y=9,
+                settings=rupiah_table_settings("aov", "aov_without_promo"),
+            ),
             CardSpec(
                 "Promo AOV lift",
                 "promo_aov_lift.sql",
                 "bar",
-                6,
+                9,
                 0,
                 24,
                 settings=percent_settings("aov_lift"),

@@ -4,7 +4,8 @@ opencode-go/deepseek-v4.1-flash
 
 Task: Ivan's follow-up to T09 (nine items, no task file). Branch `task/T09b-dashboard-fixes` from
 `main` at `780e3cf`. Date 2026-11-29. No mart, dbt model, DAG or pipeline SQL changed; the work is in
-`dashboards/`. The two mentor points of T09 stay as they were.
+`dashboards/`, the five dashboard screenshots and the README note. The two mentor points of T09 stay
+as they were.
 
 ## 1. Item gross margin excludes the UNKNOWN menu item
 
@@ -157,21 +158,49 @@ with `round(...)::bigint`, so no decimals (the API returns 0 float values). Firs
 column that the half-width table used to clip is inside the card. The bar that shared its row moved to
 the next row beside the branch-day table (layout in section 7).
 
-## 6. Compact rupiah units on every rupiah axis
+## 6. Rupiah units and currency labels
 
-Four chart cards define compact axis settings; the stored JSON is:
+The first attempt set `number_style: "compact"` on the four rupiah axes. The API stored it, but the
+browser rendered `1,000,000,000` and `70,000`: Metabase v0.65 has no Compact number style (its
+formatting documentation lists Normal, Percent, Scientific and Currency,
+`metabase.com/docs/latest/data-modeling/formatting`; the chart's "Auto formatting" compact option
+applies only to data labels), so the column fell back to the full number. The screenshots caught it.
+
+The supported route is to scale the column, append the unit and mark the value as currency. Stored
+settings after the fix:
 
 ```
-Net sales per day      column_settings net_sales            {"number_style": "compact"}
-Average order value    column_settings average_order_value  {"number_style": "compact"}
-Net sales by channel   column_settings net_sales            {"number_style": "compact"}
-Item sales amount      column_settings line_amount          {"number_style": "compact"}
+Net sales per day      net_sales            scale 1e-9, suffix " B", decimals 2
+Average order value    average_order_value  scale 1e-3, suffix " k", decimals 1
+Net sales by channel   net_sales            scale 1e-9, suffix " B", decimals 2
+Item sales amount      line_amount          scale 1e-9, suffix " B", decimals 2
+   each with number_style "currency", currency "IDR", currency_style "symbol"
 ```
 
-Metabase picks the unit from the value (650M, 1.2B). Tables keep the full rupiah, which is the value a
-reader copies; in particular the branch-day table is whole rupiah by item 5. Cards that do not define
-settings still receive no `visualization_settings` key on update (the T09 payload rule), so a chart
-customised in the UI keeps its settings.
+Axis labels read back from the page DOM:
+
+```
+Net sales per day      Rp 0.00 B   Rp 0.20 B   ...   Rp 1.00 B
+Average order value    Rp 0.0 k    Rp 10.0 k   ...   Rp 70.0 k
+Net sales by channel   Rp 0.00 B   Rp 2.00 B   ...   Rp 14.00 B
+Item sales amount      Rp 0.00 B   Rp 1.00 B   ...   Rp 6.00 B
+```
+
+Rupiah tables put the unit in the heading once (`currency_in_header`, `decimals: 0`) and keep whole
+rupiah in the cells. Headers read back from the DOM:
+
+```
+Top 10 branches           net_sales (Rp)
+Channel contribution      net_sales (Rp), cogs_amount (Rp), commission_amount (Rp),
+                          contribution_margin (Rp)
+Net sales per branch-day  net_sales_per_branch_day (Rp)
+Item gross margin         line_amount (Rp), line_cogs (Rp), gross_margin (Rp)
+Promo AOV                 aov (Rp), aov_without_promo (Rp)
+```
+
+`Promo AOV` therefore shows 84,905, not 84,905.33. Cards that do not define settings still receive no
+`visualization_settings` key on update (the T09 payload rule), so a chart customised in the UI keeps
+its settings.
 
 ## 7. Table heights and the dangling cards
 
@@ -184,29 +213,30 @@ Sales overview      Net sales per day                0, 0  x24 y6
                     Cancellation rate               12, 0  x12 y6
                     Refund rate (closed days only)  12,12  x12 y6
                     Orders by channel               18, 0  x12 y6
-                    Top 10 branches by net sales    18,12  x12 y9
+                    Top 10 branches by net sales    18,12  x12 y11
 Channel and branch  Net sales by channel              0, 0  x12 y6
                     Net sales share by channel        0,12  x12 y6
-                    Channel contribution margin       6, 0  x24 y6
-                    Channel contribution margin %    12, 0  x12 y6
-                    Net sales per branch-day         12,12  x12 y10
+                    Channel contribution margin       6, 0  x24 y7
+                    Channel contribution margin %    13, 0  x12 y6
+                    Net sales per branch-day         13,12  x12 y12
 Operations          Average orders by hour/weekday    0, 0  x24 y6
-                    Peak-hour load per branch         6, 0  x12 y9
+                    Peak-hour load per branch         6, 0  x12 y11
                     Branch reporting coverage         6,12  x12 y6
 Menu                Item quantity sold                0, 0  x12 y6
                     Item sales amount                 0,12  x12 y6
                     Item sales share                  6, 0  x12 y6
-                    Item gross margin                 6,12  x12 y9
-                    Item gross margin %              15, 0  x24 y6
+                    Item gross margin                 6,12  x12 y11
+                    Item gross margin %              17, 0  x24 y6
 Promo               Discount rate by promo            0, 0  x12 y6
-                    Promo AOV                         0,12  x12 y6
-                    Promo AOV lift                    6, 0  x24 y6
+                    Promo AOV                         0,12  x12 y9
+                    Promo AOV lift                    9, 0  x24 y6
 ```
 
-Every table with ten or more rows is 9 units tall (branch-day, 20 rows, is 10), against the 6-unit
-default: Metabase's dashboard grid is about 50 px per unit, so 9 units is roughly 440 px, enough for
-the header plus ten rows at its table row height. Ten visible rows are expected, not measured here;
-Ivan's browser is the visual check. The two cards that used to hang alone on the last row (Menu
+Every table with ten or more rows is 11 units tall (branch-day, 20 rows, is 12), against the 6-unit
+default. The browser confirms it: the top-10 table shows all ten rows (42 down to 22), the peak-hour
+and item-margin tables show ten or more, and the branch-day table shows twelve before its "20 rows"
+footer. The two small tables were raised just enough to show every row: the margin table 7 units for
+five rows, Promo AOV 9 units for six. The two cards that used to hang alone on the last row (Menu
 "Item gross margin %", Promo "Promo AOV lift") are now full page width (`x24`), and the bar that
 shared the margin table's row moved beside the branch-day table, so no half-width card sits alone.
 
@@ -227,8 +257,10 @@ Second run, same command:
 23 cards checked, 23 returned rows, 0 failed, 0 orphan
 ```
 
-After both runs, the search index holds **23 active cards** in the analytics database and the old
-name `Orders by hour and weekday` is gone. The summary's orphan count is computed against `PAGES` and
+The pair was repeated after the currency and height changes, and both runs printed the same summary
+line; the rename and archive above came from the first T09b run and did not repeat. After the runs,
+the search index holds **23 active cards** in the analytics database and the old name
+`Orders by hour and weekday` is gone. The summary's orphan count is computed against `PAGES` and
 `RETIRED` (cards in the analytics database that neither explains), so the zero is not just a count of
 failures.
 
@@ -242,8 +274,23 @@ in `docs/verification/T06-p1.md`, `docs/verification/T08-docs.md`,
 
 ## 9. Screenshots
 
-Not taken, per item 9. The five PNGs in `docs/slides/img/` are the T09 ones and predate the new
-heights and the renamed hourly card; Ivan takes the replacements in a normal browser.
+Ivan asked for them in the end (the task had left them to him), so they were taken with the in-app
+browser on 2026-11-29: one full-page shot per page, no stitching. The dashboard's inner scroll
+container is expanded to its content height, tooltips are hidden, and the cards are allowed to settle
+before the capture. Files and sizes:
+
+```
+docs/slides/img/dashboard-sales-overview.png   1062x1519
+docs/slides/img/dashboard-channel-branch.png   1062x1335
+docs/slides/img/dashboard-operations.png       1062x967
+docs/slides/img/dashboard-menu.png             1062x1243
+docs/slides/img/dashboard-promo.png            1077x886
+```
+
+They show the Rp labels from section 6, the ten-row tables from section 7, the coverage axis at
+90-100%, and the complete five- and six-row small tables. The window is 1062 px wide, so a half-width
+table is tight but no column is cut at this width; a wider browser gives the same layout with more
+room.
 
 ## Review follow-up (2026-11-29)
 
@@ -257,13 +304,18 @@ ratio, AOV description matches the diagnosis) and raised two nits:
   ("21 of the 23 cards carry a fixed date"), and the Metabase date parameter that would fix it is on
   `docs/later.md`; it is outside T09b's nine items, so the cards stay as they are.
 
+The screenshots then found two things the API could not see: `number_style: "compact"` was ignored
+(the axis showed 1,000,000,000) and a 9-unit table showed eight rows. Section 6 now scales the value
+and marks it as IDR, section 7 uses 11/12 units, and the browser read-back confirms both. Ivan also
+asked for currency information, which is now on every rupiah axis and table header (section 6).
+
 ## Checks
 
 ```
 python -m ruff check .           All checks passed!
 python -m ruff format --check .  67 files already formatted
 python -m mypy                    Success: no issues found in 24 source files
-python -m pytest -q              50 passed, 3 skipped in 2.38s
+python -m pytest -q              51 passed, 3 skipped in 2.36s
 ```
 
 The three skips are the SeaweedFS cases (no S3 credentials exported). The generator was not touched,
@@ -272,15 +324,24 @@ so its test suite was not run for this task.
 ## Diff
 
 ```
- dashboards/channel_branch/net_sales_per_branch_day.sql | 47 +++++++++++----
- dashboards/menu/item_gross_margin.sql                  |  3 +
- dashboards/menu/item_gross_margin_pct.sql              |  3 +
- dashboards/operations/orders_by_hour.sql               | 34 ++++++----
- dashboards/setup.py                                    | 171 +++++++++++++++++++++++----
- dashboards/tests/test_setup.py                         | 36 +++++++--
- 6 files changed, 252 insertions(+), 42 deletions(-)
+ README.md                                          |   5 +-
+ dashboards/channel_branch/net_sales_per_branch_day.sql |  47 ++++-
+ dashboards/menu/item_gross_margin.sql              |   3 +
+ dashboards/menu/item_gross_margin_pct.sql          |   3 +
+ dashboards/operations/orders_by_hour.sql           |  34 ++-
+ dashboards/setup.py                                | 229 ++++++++++++++++++---
+ dashboards/tests/test_setup.py                     |  56 ++++-
+ docs/slides/img/dashboard-channel-branch.png       | Bin 66882 -> 112646 bytes
+ docs/slides/img/dashboard-menu.png                 | Bin 60028 -> 97952 bytes
+ docs/slides/img/dashboard-operations.png           | Bin 73298 -> 91471 bytes
+ docs/slides/img/dashboard-promo.png                | Bin 37265 -> 49982 bytes
+ docs/slides/img/dashboard-sales-overview.png       | Bin 90311 -> 134488 bytes
+ 12 files changed, 330 insertions(+), 47 deletions(-)
 ```
 
-Not verified here: the rendered axis labels and the ten visible table rows (browser), and the
-appearance of the widened table. Everything the script owns — SQL, descriptions, settings, layout —
-was read back from the API after the runs.
+This report is the thirteenth file; `git diff --stat main` includes it.
+
+Not verified here: the pages at a window wider than the 1062 px used for the screenshots, where a
+half-width table simply gets more room. Everything the script owns — SQL, descriptions, settings and
+layout — was read back from the API, and the axes, headers and row counts were read back from the
+rendered page.

@@ -105,11 +105,31 @@ def test_percent_settings_format_the_column() -> None:
     assert settings["graph.y_axis.auto_range"] is True
 
 
-def test_compact_settings_use_short_units_on_the_axis() -> None:
-    settings = setup.compact_settings("net_sales")
+def test_rupiah_axis_settings_scale_the_value_and_label_the_currency() -> None:
+    settings = setup.rupiah_axis_settings("net_sales", scale=1e-9, suffix=" B", decimals=2)
 
-    assert settings["column_settings"]['["name","net_sales"]'] == {"number_style": "compact"}
+    assert settings["column_settings"]['["name","net_sales"]'] == {
+        "number_style": "currency",
+        "currency": "IDR",
+        "currency_style": "symbol",
+        "scale": 1e-9,
+        "suffix": " B",
+        "decimals": 2,
+    }
     assert settings["graph.y_axis.auto_range"] is True
+
+
+def test_rupiah_table_settings_put_the_unit_in_each_header() -> None:
+    settings = setup.rupiah_table_settings("net_sales", "cogs_amount")
+
+    for column in ("net_sales", "cogs_amount"):
+        assert settings["column_settings"][f'["name","{column}"]'] == {
+            "number_style": "currency",
+            "currency": "IDR",
+            "currency_style": "symbol",
+            "currency_in_header": True,
+            "decimals": 0,
+        }
 
 
 def test_percent_settings_pin_the_axis_when_a_minimum_is_given() -> None:
