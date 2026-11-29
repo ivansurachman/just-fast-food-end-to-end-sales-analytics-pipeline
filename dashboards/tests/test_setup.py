@@ -105,6 +105,25 @@ def test_percent_settings_format_the_column() -> None:
     assert settings["graph.y_axis.auto_range"] is True
 
 
+def test_compact_settings_use_short_units_on_the_axis() -> None:
+    settings = setup.compact_settings("net_sales")
+
+    assert settings["column_settings"]['["name","net_sales"]'] == {"number_style": "compact"}
+    assert settings["graph.y_axis.auto_range"] is True
+
+
+def test_percent_settings_pin_the_axis_when_a_minimum_is_given() -> None:
+    settings = setup.percent_settings("coverage", y_min=0.9, y_max=1.0)
+
+    assert settings["column_settings"]['["name","coverage"]'] == {
+        "number_style": "percent",
+        "decimals": 1,
+    }
+    assert settings["graph.y_axis.auto_range"] is False
+    assert settings["graph.y_axis.min"] == 0.9
+    assert settings["graph.y_axis.max"] == 1.0
+
+
 def test_card_definition_carries_the_card_settings() -> None:
     page = setup.PAGES[0]
     card = next(c for c in page.cards if c.name == "Cancellation rate")
@@ -155,6 +174,7 @@ def test_archive_retired_archives_only_the_replaced_cards() -> None:
             return [
                 {"name": "Refund rate", "id": 46},
                 {"name": "Item sales mix", "id": 53},
+                {"name": "Orders by hour and weekday", "id": 50},
                 {"name": "Net sales per day", "id": 40},
             ]
 
@@ -166,11 +186,25 @@ def test_archive_retired_archives_only_the_replaced_cards() -> None:
 
     archived = setup.archive_retired(Client({}))
 
-    assert archived == ["Refund rate", "Item sales mix"]
+    assert archived == ["Refund rate", "Item sales mix", "Orders by hour and weekday"]
     assert calls == [
         ("PUT", "/card/46", {"archived": True}),
         ("PUT", "/card/53", {"archived": True}),
+        ("PUT", "/card/50", {"archived": True}),
     ]
+
+
+def test_orphan_cards_lists_only_unknown_cards_in_the_analytics_database() -> None:
+    class Client(FakeMetabase):
+        def search(self, model: str) -> list[dict[str, object]]:
+            return [
+                {"name": "Net sales per day", "database_id": 2},
+                {"name": "Random question", "database_id": 2},
+                {"name": "Sample question", "database_id": 1},
+                {"name": "Orders by hour and weekday", "database_id": 2},
+            ]
+
+    assert setup.orphan_cards(Client({}), 2) == ["Random question"]
 
 
 def test_main_stops_before_the_cards_when_the_mart_is_missing(

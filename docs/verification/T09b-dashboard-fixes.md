@@ -1,0 +1,254 @@
+opencode-go/deepseek-v4.1-flash
+
+# T09b verification: dashboard fixes after review
+
+Task: Ivan's follow-up to T09 (nine items, no task file). Branch `task/T09b-dashboard-fixes` from
+`main` at `780e3cf`. Date 2026-11-29. No mart, dbt model, DAG or pipeline SQL changed; the work is in
+`dashboards/`. The two mentor points of T09 stay as they were.
+
+## 1. Item gross margin excludes the UNKNOWN menu item
+
+The mart keeps the row, because the revenue is real; only the two margin cards drop it, because the
+generator's `unknown_menu_rate` defect gives that member no unit cost (`line_cogs = 0`), so its margin
+is always 100%.
+
+Before, in the mart (`mart_item_day`, window from 2026-10-01, 22 rows; the last row is the artefact):
+
+```
+ menu_item_key | quantity | line_amount | line_cogs | gross_margin | gm_pct
+ ...
+ UNKNOWN       |     1587 |    37235000 |         0 |     37235000 |  100.0
+```
+
+After, the card query (`dashboards/menu/item_gross_margin.sql`) returns 21 rows, first `MI-001`, last
+`MI-202`; `UNKNOWN` is absent. The API run agrees: `rows=21 UNKNOWN in keys=False`. The percentage card
+has the same `where menu_item_key <> 'UNKNOWN'` and also returns 21 rows.
+
+Card descriptions (stored in Metabase):
+
+- Item gross margin: "The UNKNOWN menu item is excluded: it has revenue but no cost of goods, so its
+  100% margin is an artefact."
+- Item gross margin %: "UNKNOWN is excluded: it has no cost of goods, so its 100% margin is an
+  artefact."
+
+## 2. Average orders by hour and weekday
+
+The card now plots the average per occurrence of each weekday, not the sum over the window, so
+Wednesday (6 dates) is not compared against the seven-date weekdays.
+
+Formula in `dashboards/operations/orders_by_hour.sql`:
+`sum(total_orders) / count(distinct order_date)` for the weekday, grouped by weekday and hour.
+
+Dates per weekday in the window (`select ... count(distinct order_date) from mart_hourly`):
+
+```
+Mon 7   Tue 7   Wed 6   Thu 7   Fri 7   Sat 7   Sun 7      (48 dates)
+```
+
+Arithmetic check at 12:00, from the mart:
+
+```
+ weekday | total_at_12 | dates | average_at_12
+ Wed     |        9773 |     6 |        1628.8
+ Thu     |       11817 |     7 |        1688.1
+ Sat     |       10363 |     7 |        1480.4
+```
+
+The card returns 91 rows (13 hours x 7 weekdays); the API sample at 12:00 is
+`[Mon 1584.0], [Tue 1624.1], [Wed 1628.8]`, matching the division above. Title:
+**Average orders by hour and weekday**. The old name is in `RETIRED` and archived (section 8), so
+the rename left no second card. Description: "Total orders divided by the number of dates of that
+weekday in the window (7, or 6 for Wednesday), so the weekdays share one scale."
+
+## 3. Average order value: diagnosis only
+
+The step is **2026-10-14 to 2026-10-15** (+5.9%), inside the ten dates 2026-10-09 .. 2026-10-18. The
+card SQL is untouched; only a sentence went into its description.
+
+AOV per day, per channel and per promo presence (`mart_sales_day_branch_channel` and
+`mart_promo_day`):
+
+| date | all | dine-in | takeaway | grabfood | gofood | shopeefood | no promo | with promo | PRM-06 share |
+|---|---|---|---|---|---|---|---|---|---|
+| 10-09 | 64192 | 65024 | 64888 | 63012 | 64042 | 62807 | 62171 | 68579 | 18.9% |
+| 10-10 | 63866 | 64437 | 64636 | 62977 | 63523 | 62976 | 61267 | 68252 | 16.7% |
+| 10-11 | 63724 | 64765 | 64152 | 62204 | 63807 | 62330 | 60676 | 68977 | 16.3% |
+| 10-12 | 64006 | 65485 | 66163 | 61439 | 63203 | 61804 | 62045 | 68216 | 18.3% |
+| 10-13 | 63890 | 65121 | 64115 | 62952 | 63317 | 62433 | 61684 | 68536 | 18.3% |
+| 10-14 | 63825 | 63712 | 65513 | 62318 | 64411 | 63116 | 62134 | 67431 | 18.7% |
+| 10-15 | 67601 | 69048 | 69139 | 64647 | 68096 | 64974 | 67196 | 70250 | - |
+| 10-16 | 67603 | 69651 | 69784 | 64745 | 66143 | 65287 | 67203 | 70293 | - |
+| 10-17 | 67259 | 68361 | 68540 | 65208 | 67226 | 65431 | 66612 | 69765 | - |
+| 10-18 | 66889 | 67553 | 67730 | 65307 | 66879 | 66196 | 65865 | 70836 | - |
+
+Same weekday before and after (Thursday), and where the money went:
+
+```
+               AOV   gross/order  discount/order  PRM-06 orders
+2026-10-08   63267         68617            5350              -    (Thursday, promo active)
+2026-10-14   63825         69146            5321          18.7%    (last promo day)
+2026-10-15   67601         69024            1422              0%    (first day after)
+change       +3776          -122           -3899
+```
+
+Gross per order is flat (69,146 to 69,024); the whole step is the discount that disappears. On the
+last promo day PRM-06 carried 18.7% of orders at 20,935 discount each, which is 3,915 per order across
+all orders, close to the 3,899 drop in discount per order.
+
+What changed in the generator: `generator/src/jff_gen/default_config.yaml:81`
+
+```
+- {promo_id: PRM-06, promo_name: Gebyar Ulang Tahun 25%, discount_type: percent, discount_value: 25,
+   min_order_amount: 50000, max_discount_amount: 30000, valid_from: 2026-10-01,
+   valid_to: 2026-10-14, channels: [all five], weekdays: [], use_probability: 0.35}
+```
+
+and `generator/src/jff_gen/baskets.py:58` applies a promo only when
+`promo.valid_from <= day <= promo.valid_to`. The other five promos run 2026-01-01 to 2026-12-31, and
+menu items carry prices but no validity dates, so the only dated change near the step is PRM-06
+expiring. The jump is therefore on 15 Oct, not on 9-10 Oct: the promotion *starts* on 1 Oct, the
+window's first day, so only its end is visible as a step.
+
+**Verdict: explained — the birthday promotion ended, not a price or traffic change.** Card description
+now says: "The step on 15 Oct is the birthday promotion (25% off, 2026-10-01 to 2026-10-14) ending:
+discount per order fell from about Rp 5.3k to Rp 1.4k while gross per order stayed flat."
+
+## 4. Branch reporting coverage starts the y axis at 90%
+
+Stored settings on the card (via `percent_settings("coverage", y_min=0.9, y_max=1.0)`):
+
+```
+{"column_settings": {"[\"name\",\"coverage\"]": {"decimals": 1, "number_style": "percent"}},
+ "graph.y_axis.auto_range": false, "graph.y_axis.max": 1.0, "graph.y_axis.min": 0.9}
+```
+
+Daily coverage over the 48 days ranges from **98.3%** (118 of 120 expected branch-days) to **100%**, so
+the 90% floor leaves room for a gap and the line is not glued to the top of a 0-100% band. Description:
+"The y axis starts at 90%: one missing branch-day out of 120 is a gap of less than one point." The
+rendered axis is Ivan's browser check; the stored settings are what the script owns.
+
+## 5. Net sales per branch-day and the margin table
+
+`net_sales_per_branch_day.sql` returns 20 rows: `top 10` (best first) then `bottom 10` (worst first),
+with `round(...)::bigint`, so no decimals (the API returns 0 float values). First row
+`top 10, branch 42, 11322000`; last row `bottom 10, branch 69, 3892425`.
+
+`Channel contribution margin` now spans the full row (`size_x = 24`), so the `contribution_margin`
+column that the half-width table used to clip is inside the card. The bar that shared its row moved to
+the next row beside the branch-day table (layout in section 7).
+
+## 6. Compact rupiah units on every rupiah axis
+
+Four chart cards define compact axis settings; the stored JSON is:
+
+```
+Net sales per day      column_settings net_sales            {"number_style": "compact"}
+Average order value    column_settings average_order_value  {"number_style": "compact"}
+Net sales by channel   column_settings net_sales            {"number_style": "compact"}
+Item sales amount      column_settings line_amount          {"number_style": "compact"}
+```
+
+Metabase picks the unit from the value (650M, 1.2B). Tables keep the full rupiah, which is the value a
+reader copies; in particular the branch-day table is whole rupiah by item 5. Cards that do not define
+settings still receive no `visualization_settings` key on update (the T09 payload rule), so a chart
+customised in the UI keeps its settings.
+
+## 7. Table heights and the dangling cards
+
+Stored layout (read back from `/api/dashboard/{id}`):
+
+```
+Sales overview      Net sales per day                0, 0  x24 y6
+                    Completed orders                 6, 0  x12 y6
+                    Average order value              6,12  x12 y6
+                    Cancellation rate               12, 0  x12 y6
+                    Refund rate (closed days only)  12,12  x12 y6
+                    Orders by channel               18, 0  x12 y6
+                    Top 10 branches by net sales    18,12  x12 y9
+Channel and branch  Net sales by channel              0, 0  x12 y6
+                    Net sales share by channel        0,12  x12 y6
+                    Channel contribution margin       6, 0  x24 y6
+                    Channel contribution margin %    12, 0  x12 y6
+                    Net sales per branch-day         12,12  x12 y10
+Operations          Average orders by hour/weekday    0, 0  x24 y6
+                    Peak-hour load per branch         6, 0  x12 y9
+                    Branch reporting coverage         6,12  x12 y6
+Menu                Item quantity sold                0, 0  x12 y6
+                    Item sales amount                 0,12  x12 y6
+                    Item sales share                  6, 0  x12 y6
+                    Item gross margin                 6,12  x12 y9
+                    Item gross margin %              15, 0  x24 y6
+Promo               Discount rate by promo            0, 0  x12 y6
+                    Promo AOV                         0,12  x12 y6
+                    Promo AOV lift                    6, 0  x24 y6
+```
+
+Every table with ten or more rows is 9 units tall (branch-day, 20 rows, is 10), against the 6-unit
+default: Metabase's dashboard grid is about 50 px per unit, so 9 units is roughly 440 px, enough for
+the header plus ten rows at its table row height. Ten visible rows are expected, not measured here;
+Ivan's browser is the visual check. The two cards that used to hang alone on the last row (Menu
+"Item gross margin %", Promo "Promo AOV lift") are now full page width (`x24`), and the bar that
+shared the margin table's row moved beside the branch-day table, so no half-width card sits alone.
+
+## 8. Rebuild, idempotence, no orphan
+
+`python dashboards/setup.py`, first run:
+
+```
+INFO card Average orders by hour and weekday created (id 65)
+INFO card Orders by hour and weekday archived (id 50)
+archived 1 replaced card(s): Orders by hour and weekday
+23 cards checked, 23 returned rows, 0 failed, 0 orphan
+```
+
+Second run, same command:
+
+```
+23 cards checked, 23 returned rows, 0 failed, 0 orphan
+```
+
+After both runs, the search index holds **23 active cards** in the analytics database and the old
+name `Orders by hour and weekday` is gone. The summary's orphan count is computed against `PAGES` and
+`RETIRED` (cards in the analytics database that neither explains), so the zero is not just a count of
+failures.
+
+Every card's row count through the API equals the count of its `.sql` file run in `psql` (23 of 23),
+in the same run that read the layout above. The card count did not change: 23 before, 23 after, so no
+document count needed an edit. `git grep` confirms the living documents still say 23
+(`README.md:49`, `README.md:199`, `docs/conclusion.md:10`, `docs/conclusion.md:24`,
+`docs/slides/architecture.dot:31`, `docs/slides/architecture.svg:151`), and "17 cards" survives only
+in `docs/verification/T06-p1.md`, `docs/verification/T08-docs.md`,
+`docs/verification/T09-mentor-feedback.md` and `tasks/`, which describe past runs and stay as they are.
+
+## 9. Screenshots
+
+Not taken, per item 9. The five PNGs in `docs/slides/img/` are the T09 ones and predate the new
+heights and the renamed hourly card; Ivan takes the replacements in a normal browser.
+
+## Checks
+
+```
+python -m ruff check .           All checks passed!
+python -m ruff format --check .  67 files already formatted
+python -m mypy                    Success: no issues found in 24 source files
+python -m pytest -q              50 passed, 3 skipped in 2.38s
+```
+
+The three skips are the SeaweedFS cases (no S3 credentials exported). The generator was not touched,
+so its test suite was not run for this task.
+
+## Diff
+
+```
+ dashboards/channel_branch/net_sales_per_branch_day.sql | 47 +++++++++++----
+ dashboards/menu/item_gross_margin.sql                  |  3 +
+ dashboards/menu/item_gross_margin_pct.sql              |  3 +
+ dashboards/operations/orders_by_hour.sql               | 34 ++++++----
+ dashboards/setup.py                                    | 171 +++++++++++++++++++++++----
+ dashboards/tests/test_setup.py                         | 36 +++++++--
+ 6 files changed, 252 insertions(+), 42 deletions(-)
+```
+
+Not verified here: the rendered axis labels and the ten visible table rows (browser), and the
+appearance of the widened table. Everything the script owns — SQL, descriptions, settings, layout —
+was read back from the API after the runs.

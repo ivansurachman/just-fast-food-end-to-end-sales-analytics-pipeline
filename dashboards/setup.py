@@ -11,7 +11,9 @@ error and exits non-zero at the end.
 
 Cards that show a rate are separate from the cards that show counts or rupiah, and their
 `visualization_settings` (percent, one decimal, automatic y axis) are owned by this script, like the
-SQL. Cards listed in `RETIRED` are archived on every run, so a replaced card leaves no orphan.
+SQL; rupiah charts get compact axis units from the same mechanism. Cards listed in `RETIRED` are
+archived on every run, so a replaced card leaves no orphan, and the summary counts the cards in the
+analytics database that neither a page nor `RETIRED` explains.
 
     python dashboards/setup.py            # from the repo root, with the stack up
     python dashboards/setup.py --dry-run  # print what it would do
@@ -67,21 +69,48 @@ class PageSpec:
     cards: tuple[CardSpec, ...]
 
 
-def percent_settings(column: str) -> dict[str, Any]:
+def percent_settings(
+    column: str, *, y_min: float | None = None, y_max: float | None = None
+) -> dict[str, Any]:
     """Metabase settings for a ratio card: percent with one decimal and an automatic y axis.
 
     The SQL returns a fraction (0.034), which is what Metabase's percent style expects, and the
     axis is automatic so a rate that moves between 2% and 3% stays readable instead of flat near
-    zero.
+    zero. A caller that passes `y_min` pins the axis instead (coverage starts at 90% so a single
+    missing branch-day is visible rather than a line at the top of a 0-100% band).
+    """
+    settings: dict[str, Any] = {
+        "column_settings": {f'["name","{column}"]': {"number_style": "percent", "decimals": 1}},
+        "graph.y_axis.auto_range": True,
+    }
+    if y_min is not None:
+        settings["graph.y_axis.auto_range"] = False
+        settings["graph.y_axis.min"] = y_min
+        if y_max is not None:
+            settings["graph.y_axis.max"] = y_max
+    return settings
+
+
+def compact_settings(column: str) -> dict[str, Any]:
+    """Metabase settings for a rupiah axis: compact units and an automatic range.
+
+    The axis of a rupiah chart otherwise carries ten digits per label; the compact style turns
+    650,000,000 into 650M and 1,200,000,000 into 1.2B. Only charts take it: a table keeps the whole
+    rupiah, which is what a reader copies out of it.
     """
     return {
-        "column_settings": {f'["name","{column}"]': {"number_style": "percent", "decimals": 1}},
+        "column_settings": {f'["name","{column}"]': {"number_style": "compact"}},
         "graph.y_axis.auto_range": True,
     }
 
 
-# Cards this script created before T09 and no longer defines. They are archived so no orphan stays.
-RETIRED: Final = ("Refund rate", "Item sales mix")
+# Cards this script created before and replaced: T09 split the mixed rate cards, T09b renamed the
+# hourly card to say that it plots an average. They are archived so no orphan stays.
+RETIRED: Final = (
+    "Refund rate",
+    "Item sales mix",
+    "Orders by hour and weekday",
+)
 
 PAGES: Final = (
     PageSpec(
@@ -89,9 +118,29 @@ PAGES: Final = (
         folder="sales_overview",
         description="Net sales, orders, order value, cancellation and refund rates, channels.",
         cards=(
-            CardSpec("Net sales per day", "net_sales_per_day.sql", "line", 0, 0, 24),
+            CardSpec(
+                "Net sales per day",
+                "net_sales_per_day.sql",
+                "line",
+                0,
+                0,
+                24,
+                settings=compact_settings("net_sales"),
+            ),
             CardSpec("Completed orders", "completed_orders.sql", "bar", 6, 0),
-            CardSpec("Average order value", "average_order_value.sql", "line", 6, 12),
+            CardSpec(
+                "Average order value",
+                "average_order_value.sql",
+                "line",
+                6,
+                12,
+                settings=compact_settings("average_order_value"),
+                description=(
+                    "The step on 15 Oct is the birthday promotion (25% off, 2026-10-01 to "
+                    "2026-10-14) ending: discount per order fell from about Rp 5.3k to Rp 1.4k "
+                    "while gross per order stayed flat."
+                ),
+            ),
             CardSpec(
                 "Cancellation rate",
                 "cancellation_rate.sql",
@@ -114,7 +163,12 @@ PAGES: Final = (
             ),
             CardSpec("Orders by channel", "orders_by_channel.sql", "bar", 18, 0),
             CardSpec(
-                "Top 10 branches by net sales", "top_branches_by_net_sales.sql", "table", 18, 12
+                "Top 10 branches by net sales",
+                "top_branches_by_net_sales.sql",
+                "table",
+                18,
+                12,
+                size_y=9,
             ),
         ),
     ),
@@ -123,7 +177,14 @@ PAGES: Final = (
         folder="channel_branch",
         description="Net sales mix, contribution margin and net sales per branch-day.",
         cards=(
-            CardSpec("Net sales by channel", "net_sales_by_channel.sql", "bar", 0, 0),
+            CardSpec(
+                "Net sales by channel",
+                "net_sales_by_channel.sql",
+                "bar",
+                0,
+                0,
+                settings=compact_settings("net_sales"),
+            ),
             CardSpec(
                 "Net sales share by channel",
                 "net_sales_share_by_channel.sql",
@@ -133,18 +194,32 @@ PAGES: Final = (
                 settings=percent_settings("share"),
             ),
             CardSpec(
-                "Channel contribution margin", "channel_contribution_margin.sql", "table", 6, 0
+                "Channel contribution margin",
+                "channel_contribution_margin.sql",
+                "table",
+                6,
+                0,
+                24,
             ),
             CardSpec(
                 "Channel contribution margin %",
                 "channel_contribution_margin_pct.sql",
                 "bar",
-                6,
                 12,
+                0,
                 settings=percent_settings("contribution_margin_pct"),
             ),
             CardSpec(
-                "Net sales per branch-day", "net_sales_per_branch_day.sql", "table", 12, 0, 24
+                "Net sales per branch-day",
+                "net_sales_per_branch_day.sql",
+                "table",
+                12,
+                12,
+                size_y=10,
+                description=(
+                    "Net sales per expected branch-day, the ten highest and ten lowest branches, "
+                    "in whole rupiah."
+                ),
             ),
         ),
     ),
@@ -154,7 +229,7 @@ PAGES: Final = (
         description="Order volume by hour and weekday, peak-hour load, branch reporting coverage.",
         cards=(
             CardSpec(
-                "Orders by hour and weekday",
+                "Average orders by hour and weekday",
                 "orders_by_hour.sql",
                 "line",
                 0,
@@ -162,17 +237,25 @@ PAGES: Final = (
                 24,
                 settings={
                     "graph.dimensions": ["hour_local", "weekday"],
-                    "graph.metrics": ["orders"],
+                    "graph.metrics": ["average_orders"],
                 },
+                description=(
+                    "Total orders divided by the number of dates of that weekday in the window "
+                    "(7, or 6 for Wednesday), so the weekdays share one scale."
+                ),
             ),
-            CardSpec("Peak-hour load per branch", "peak_hour_load.sql", "table", 6, 0),
+            CardSpec("Peak-hour load per branch", "peak_hour_load.sql", "table", 6, 0, size_y=9),
             CardSpec(
                 "Branch reporting coverage",
                 "branch_reporting_coverage.sql",
                 "line",
                 6,
                 12,
-                settings=percent_settings("coverage"),
+                settings=percent_settings("coverage", y_min=0.9, y_max=1.0),
+                description=(
+                    "The y axis starts at 90%: one missing branch-day out of 120 is a gap of less "
+                    "than one point."
+                ),
             ),
         ),
     ),
@@ -182,7 +265,14 @@ PAGES: Final = (
         description="Item quantity, sales, mix and gross margin.",
         cards=(
             CardSpec("Item quantity sold", "item_quantity.sql", "bar", 0, 0),
-            CardSpec("Item sales amount", "item_sales_amount.sql", "bar", 0, 12),
+            CardSpec(
+                "Item sales amount",
+                "item_sales_amount.sql",
+                "bar",
+                0,
+                12,
+                settings=compact_settings("line_amount"),
+            ),
             CardSpec(
                 "Item sales share",
                 "item_sales_share.sql",
@@ -191,14 +281,30 @@ PAGES: Final = (
                 0,
                 settings=percent_settings("share"),
             ),
-            CardSpec("Item gross margin", "item_gross_margin.sql", "table", 6, 12),
+            CardSpec(
+                "Item gross margin",
+                "item_gross_margin.sql",
+                "table",
+                6,
+                12,
+                size_y=9,
+                description=(
+                    "The UNKNOWN menu item is excluded: it has revenue but no cost of goods, so "
+                    "its 100% margin is an artefact."
+                ),
+            ),
             CardSpec(
                 "Item gross margin %",
                 "item_gross_margin_pct.sql",
                 "bar",
-                12,
+                15,
                 0,
+                24,
                 settings=percent_settings("gross_margin_pct"),
+                description=(
+                    "UNKNOWN is excluded: it has no cost of goods, so its 100% margin is an "
+                    "artefact."
+                ),
             ),
         ),
     ),
@@ -222,6 +328,7 @@ PAGES: Final = (
                 "bar",
                 6,
                 0,
+                24,
                 settings=percent_settings("aov_lift"),
             ),
         ),
@@ -371,6 +478,23 @@ def archive_retired(client: Metabase) -> list[str]:
             LOG.info("card %s archived (id %s)", card["name"], card["id"])
             archived.append(str(card["name"]))
     return archived
+
+
+def orphan_cards(client: Metabase, database_id: int) -> list[str]:
+    """Cards in the analytics database that neither a page nor `RETIRED` explains.
+
+    Archiving takes a retired card out of the search index; until the index catches up, the name of
+    a card in `RETIRED` is not an orphan. Any other name means the script lost track of a card it
+    created, and the summary must say so.
+    """
+    defined = {card.name for page in PAGES for card in page.cards}
+    return sorted(
+        str(card["name"])
+        for card in client.search("card")
+        if card.get("database_id") == database_id
+        and card.get("name") not in defined
+        and card.get("name") not in RETIRED
+    )
 
 
 def card_definition(page: PageSpec, card: CardSpec, database_id: int) -> dict[str, Any]:
@@ -526,17 +650,20 @@ def main(dry_run: bool) -> int:
 
     pages, report = setup_pages(client, database_id)
     archived = archive_retired(client)
+    orphans = orphan_cards(client, database_id)
     for name, dashboard_id, cards in pages:
         print(f"{name}: {BASE_URL}/dashboard/{dashboard_id} ({cards} cards)")
     if archived:
         print(f"archived {len(archived)} replaced card(s): {', '.join(archived)}")
+    for name in orphans:
+        print(f"orphan card: {name}")
     for name, error in report.problems:
         print(f"card {name} failed: {error}")
     print(
         f"{report.checked} cards checked, {report.with_rows} returned rows, "
-        f"{len(report.problems)} failed"
+        f"{len(report.problems)} failed, {len(orphans)} orphan"
     )
-    return 1 if report.problems else 0
+    return 1 if report.problems or orphans else 0
 
 
 if __name__ == "__main__":
