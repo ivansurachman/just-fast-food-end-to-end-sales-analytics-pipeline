@@ -95,6 +95,60 @@ def test_setup_pages_reports_what_was_checked_and_what_failed() -> None:
     assert pages[0][1] == 99
 
 
+def test_percent_settings_format_the_column() -> None:
+    settings = setup.percent_settings("share")
+
+    assert settings["column_settings"]['["name","share"]'] == {
+        "number_style": "percent",
+        "decimals": 1,
+    }
+    assert settings["graph.y_axis.auto_range"] is True
+
+
+def test_card_definition_carries_the_card_settings() -> None:
+    page = setup.PAGES[0]
+    card = next(c for c in page.cards if c.name == "Cancellation rate")
+
+    definition = setup.card_definition(page, card, 2)
+
+    assert definition["visualization_settings"] == setup.percent_settings("cancellation_rate")
+
+
+def test_card_definition_uses_the_card_description_when_it_has_one() -> None:
+    page = setup.PAGES[0]
+    card = next(c for c in page.cards if c.name.startswith("Refund rate"))
+
+    definition = setup.card_definition(page, card, 2)
+
+    assert str(definition["description"]).startswith("Refunds arrive up to 8 days")
+
+
+def test_archive_retired_archives_only_the_replaced_cards() -> None:
+    calls: list[tuple[str, str, object]] = []
+
+    class Client(FakeMetabase):
+        def search(self, model: str) -> list[dict[str, object]]:
+            return [
+                {"name": "Refund rate", "id": 46},
+                {"name": "Item sales mix", "id": 53},
+                {"name": "Net sales per day", "id": 40},
+            ]
+
+        def request(
+            self, method: str, path: str, payload: dict[str, object] | None = None
+        ) -> tuple[int, object]:
+            calls.append((method, path, payload))
+            return 200, {}
+
+    archived = setup.archive_retired(Client({}))
+
+    assert archived == ["Refund rate", "Item sales mix"]
+    assert calls == [
+        ("PUT", "/card/46", {"archived": True}),
+        ("PUT", "/card/53", {"archived": True}),
+    ]
+
+
 def test_main_stops_before_the_cards_when_the_mart_is_missing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

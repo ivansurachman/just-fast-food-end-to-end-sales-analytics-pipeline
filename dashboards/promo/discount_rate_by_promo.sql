@@ -1,10 +1,8 @@
--- M15: discount rate by promo, discount over gross for completed orders.
+-- M15: discount rate by promo, discount over gross for completed orders, as a fraction.
 select
     promo_key,
-    sum(gross_amount) as gross_amount,
-    sum(discount_amount) as discount_amount,
-    100.0 * sum(discount_amount) / nullif(sum(gross_amount), 0) as discount_rate_pct
+    sum(discount_amount)::numeric / nullif(sum(gross_amount), 0) as discount_rate
 from mart_promo_day
 where order_date >= date '2026-10-01'
 group by promo_key
-order by discount_rate_pct desc
+order by discount_rate desc

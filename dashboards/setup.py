@@ -9,6 +9,10 @@ Metabase whether the sales mart exists, and stops with "run the backfill first" 
 after each card is created or updated it runs that card's query, names every card that returns an
 error and exits non-zero at the end.
 
+Cards that show a rate are separate from the cards that show counts or rupiah, and their
+`visualization_settings` (percent, one decimal, automatic y axis) are owned by this script, like the
+SQL. Cards listed in `RETIRED` are archived on every run, so a replaced card leaves no orphan.
+
     python dashboards/setup.py            # from the repo root, with the stack up
     python dashboards/setup.py --dry-run  # print what it would do
 
@@ -49,6 +53,8 @@ class CardSpec:
     col: int
     size_x: int = 12
     size_y: int = 6
+    settings: dict[str, Any] = field(default_factory=dict)
+    description: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +67,22 @@ class PageSpec:
     cards: tuple[CardSpec, ...]
 
 
+def percent_settings(column: str) -> dict[str, Any]:
+    """Metabase settings for a ratio card: percent with one decimal and an automatic y axis.
+
+    The SQL returns a fraction (0.034), which is what Metabase's percent style expects, and the
+    axis is automatic so a rate that moves between 2% and 3% stays readable instead of flat near
+    zero.
+    """
+    return {
+        "column_settings": {f'["name","{column}"]': {"number_style": "percent", "decimals": 1}},
+        "graph.y_axis.auto_range": True,
+    }
+
+
+# Cards this script created before T09 and no longer defines. They are archived so no orphan stays.
+RETIRED: Final = ("Refund rate", "Item sales mix")
+
 PAGES: Final = (
     PageSpec(
         name="Sales overview",
@@ -70,8 +92,26 @@ PAGES: Final = (
             CardSpec("Net sales per day", "net_sales_per_day.sql", "line", 0, 0, 24),
             CardSpec("Completed orders", "completed_orders.sql", "bar", 6, 0),
             CardSpec("Average order value", "average_order_value.sql", "line", 6, 12),
-            CardSpec("Cancellation rate", "cancellation_rate.sql", "line", 12, 0),
-            CardSpec("Refund rate", "refund_rate.sql", "line", 12, 12),
+            CardSpec(
+                "Cancellation rate",
+                "cancellation_rate.sql",
+                "line",
+                12,
+                0,
+                settings=percent_settings("cancellation_rate"),
+            ),
+            CardSpec(
+                "Refund rate (closed days only)",
+                "refund_rate.sql",
+                "line",
+                12,
+                12,
+                settings=percent_settings("refund_rate"),
+                description=(
+                    "Refunds arrive up to 8 days after the order, so the newest 9 days are left "
+                    "out."
+                ),
+            ),
             CardSpec("Orders by channel", "orders_by_channel.sql", "bar", 18, 0),
             CardSpec(
                 "Top 10 branches by net sales", "top_branches_by_net_sales.sql", "table", 18, 12
@@ -85,9 +125,27 @@ PAGES: Final = (
         cards=(
             CardSpec("Net sales by channel", "net_sales_by_channel.sql", "bar", 0, 0),
             CardSpec(
-                "Channel contribution margin", "channel_contribution_margin.sql", "table", 0, 12
+                "Net sales share by channel",
+                "net_sales_share_by_channel.sql",
+                "bar",
+                0,
+                12,
+                settings=percent_settings("share"),
             ),
-            CardSpec("Net sales per branch-day", "net_sales_per_branch_day.sql", "table", 6, 0, 24),
+            CardSpec(
+                "Channel contribution margin", "channel_contribution_margin.sql", "table", 6, 0
+            ),
+            CardSpec(
+                "Channel contribution margin %",
+                "channel_contribution_margin_pct.sql",
+                "bar",
+                6,
+                12,
+                settings=percent_settings("contribution_margin_pct"),
+            ),
+            CardSpec(
+                "Net sales per branch-day", "net_sales_per_branch_day.sql", "table", 12, 0, 24
+            ),
         ),
     ),
     PageSpec(
@@ -95,27 +153,77 @@ PAGES: Final = (
         folder="operations",
         description="Order volume by hour and weekday, peak-hour load, branch reporting coverage.",
         cards=(
-            CardSpec("Orders by hour and weekday", "orders_by_hour.sql", "line", 0, 0, 24),
+            CardSpec(
+                "Orders by hour and weekday",
+                "orders_by_hour.sql",
+                "line",
+                0,
+                0,
+                24,
+                settings={
+                    "graph.dimensions": ["hour_local", "weekday"],
+                    "graph.metrics": ["orders"],
+                },
+            ),
             CardSpec("Peak-hour load per branch", "peak_hour_load.sql", "table", 6, 0),
-            CardSpec("Branch reporting coverage", "branch_reporting_coverage.sql", "line", 6, 12),
+            CardSpec(
+                "Branch reporting coverage",
+                "branch_reporting_coverage.sql",
+                "line",
+                6,
+                12,
+                settings=percent_settings("coverage"),
+            ),
         ),
     ),
     PageSpec(
         name="Menu",
         folder="menu",
-        description="Item sales mix and item gross margin.",
+        description="Item quantity, sales, mix and gross margin.",
         cards=(
-            CardSpec("Item sales mix", "item_sales_mix.sql", "bar", 0, 0),
-            CardSpec("Item gross margin", "item_gross_margin.sql", "table", 0, 12),
+            CardSpec("Item quantity sold", "item_quantity.sql", "bar", 0, 0),
+            CardSpec("Item sales amount", "item_sales_amount.sql", "bar", 0, 12),
+            CardSpec(
+                "Item sales share",
+                "item_sales_share.sql",
+                "bar",
+                6,
+                0,
+                settings=percent_settings("share"),
+            ),
+            CardSpec("Item gross margin", "item_gross_margin.sql", "table", 6, 12),
+            CardSpec(
+                "Item gross margin %",
+                "item_gross_margin_pct.sql",
+                "bar",
+                12,
+                0,
+                settings=percent_settings("gross_margin_pct"),
+            ),
         ),
     ),
     PageSpec(
         name="Promo",
         folder="promo",
-        description="Discount rate by promotion and the average order value lift against no promo.",
+        description="Discount rate by promotion, average order value and the lift over no promo.",
         cards=(
-            CardSpec("Discount rate by promo", "discount_rate_by_promo.sql", "bar", 0, 0),
-            CardSpec("Promo AOV lift", "promo_aov_lift.sql", "table", 0, 12),
+            CardSpec(
+                "Discount rate by promo",
+                "discount_rate_by_promo.sql",
+                "bar",
+                0,
+                0,
+                settings=percent_settings("discount_rate"),
+            ),
+            CardSpec("Promo AOV", "promo_aov.sql", "table", 0, 12),
+            CardSpec(
+                "Promo AOV lift",
+                "promo_aov_lift.sql",
+                "bar",
+                6,
+                0,
+                settings=percent_settings("aov_lift"),
+            ),
         ),
     ),
 )
@@ -222,7 +330,13 @@ class Metabase:
             if card.get("name") == name:
                 owned: dict[str, Any] = {
                     key: definition[key]
-                    for key in ("name", "description", "display", "dataset_query")
+                    for key in (
+                        "name",
+                        "description",
+                        "display",
+                        "dataset_query",
+                        "visualization_settings",
+                    )
                     if key in definition
                 }
                 self.request("PUT", f"/card/{card['id']}", owned)
@@ -244,14 +358,29 @@ class Metabase:
         return created
 
 
+def archive_retired(client: Metabase) -> list[str]:
+    """Archive the cards this script created before and no longer defines.
+
+    Metabase keeps a card even when no dashboard shows it; archiving takes it out of search and the
+    question list and can be undone from the UI.
+    """
+    archived: list[str] = []
+    for card in client.search("card"):
+        if card.get("name") in RETIRED:
+            client.request("PUT", f"/card/{card['id']}", {"archived": True})
+            LOG.info("card %s archived (id %s)", card["name"], card["id"])
+            archived.append(str(card["name"]))
+    return archived
+
+
 def card_definition(page: PageSpec, card: CardSpec, database_id: int) -> dict[str, Any]:
     """The Metabase payload of one card, with the SQL read from its file."""
     sql = (DASHBOARD_HOME / page.folder / card.sql_file).read_text(encoding="utf-8")
     return {
         "name": card.name,
-        "description": f"{page.name}: {card.sql_file}",
+        "description": card.description or f"{page.name}: {card.sql_file}",
         "display": card.display,
-        "visualization_settings": {},
+        "visualization_settings": card.settings,
         "dataset_query": {
             "database": database_id,
             "type": "native",
@@ -396,8 +525,11 @@ def main(dry_run: bool) -> int:
         return 1
 
     pages, report = setup_pages(client, database_id)
+    archived = archive_retired(client)
     for name, dashboard_id, cards in pages:
         print(f"{name}: {BASE_URL}/dashboard/{dashboard_id} ({cards} cards)")
+    if archived:
+        print(f"archived {len(archived)} replaced card(s): {', '.join(archived)}")
     for name, error in report.problems:
         print(f"card {name} failed: {error}")
     print(
