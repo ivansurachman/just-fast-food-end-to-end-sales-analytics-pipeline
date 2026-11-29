@@ -273,9 +273,10 @@ Sales overview      Net sales per day                0, 0  x24 y6
                     Top 10 branches by net sales    18,12  x12 y11
 Channel and branch  Net sales by channel              0, 0  x12 y6
                     Net sales share by channel        0,12  x12 y6
-                    Channel contribution margin       6, 0  x24 y7
-                    Channel contribution margin %    13, 0  x12 y6
-                    Net sales per branch-day         13,12  x12 y12
+                    Net sales share by channel (pie)  6, 0  x12 y6
+                    Channel contribution margin %     6,12  x12 y6
+                    Channel contribution margin      12, 0  x24 y7
+                    Net sales per branch-day         19, 0  x24 y12
 Operations          Average orders by hour/weekday    0, 0  x24 y6
                     Peak-hour load per branch         6, 0  x12 y11
                     Branch reporting coverage         6,12  x12 y6
@@ -283,7 +284,8 @@ Menu                Item quantity sold                0, 0  x12 y6
                     Item sales amount                 0,12  x12 y6
                     Item sales share                  6, 0  x12 y6
                     Item gross margin                 6,12  x12 y11
-                    Item gross margin %              17, 0  x24 y6
+                    Item sales share (pie)           17, 0  x24 y6
+                    Item gross margin %              23, 0  x24 y6
 Promo               Discount rate by promo            0, 0  x12 y6
                     Promo AOV                         0,12  x12 y9
                     Promo AOV lift                    9, 0  x24 y6
@@ -296,10 +298,12 @@ footer. The two small tables were raised just enough to show every row: the marg
 five rows, Promo AOV 9 units for six. The two cards that used to hang alone on the last row (Menu
 "Item gross margin %", Promo "Promo AOV lift") are now full page width (`x24`), and the bar that
 shared the margin table's row moved beside the branch-day table, so no half-width card sits alone.
+The two share pies sit in the layout without overlap: the channel pie beside the margin %, the menu
+pie full width between the margin table and the margin % chart.
 
 ## 8. Rebuild, idempotence, no orphan
 
-`python dashboards/setup.py`, first run:
+`python dashboards/setup.py`, the first T09b run (the rename):
 
 ```
 INFO card Average orders by hour and weekday created (id 65)
@@ -308,25 +312,27 @@ archived 1 replaced card(s): Orders by hour and weekday
 23 cards checked, 23 returned rows, 0 failed, 0 orphan
 ```
 
-Second run, same command:
+The same command was run again after the currency change and after the pie cards. The final two runs
+on the 25-card layout:
 
 ```
-23 cards checked, 23 returned rows, 0 failed, 0 orphan
+25 cards checked, 25 returned rows, 0 failed, 0 orphan
 ```
 
-The pair was repeated after the currency and height changes, and both runs printed the same summary
-line; the rename and archive above came from the first T09b run and did not repeat. After the runs,
-the search index holds **23 active cards** in the analytics database and the old name
-`Orders by hour and weekday` is gone. The summary's orphan count is computed against `PAGES` and
-`RETIRED` (cards in the analytics database that neither explains), so the zero is not just a count of
-failures.
+```
+25 cards checked, 25 returned rows, 0 failed, 0 orphan
+```
 
-Every card's row count through the API equals the count of its `.sql` file run in `psql` (23 of 23),
-in the same run that read the layout above. The card count did not change: 23 before, 23 after, so no
-document count needed an edit. `git grep` confirms the living documents still say 23
-(`README.md:49`, `README.md:199`, `docs/conclusion.md:10`, `docs/conclusion.md:24`,
-`docs/slides/architecture.dot:31`, `docs/slides/architecture.svg:151`), and "17 cards" survives only
-in `docs/verification/T06-p1.md`, `docs/verification/T08-docs.md`,
+The rename and archive above did not repeat. After the runs, the search index holds **25 active
+cards** in the analytics database and the old name `Orders by hour and weekday` is gone. The summary's
+orphan count is computed against `PAGES` and `RETIRED` (cards in the analytics database that neither
+explains), so the zero is not just a count of failures.
+
+Every card's row count through the API equals the count of its `.sql` file run in `psql` (25 of 25),
+in the same run that read the layout above. The nine-item work kept 23 cards; the pie addendum took
+the branch to 25. The living documents say 25 (`README.md:49`, `README.md:199`, `docs/conclusion.md:10`,
+`docs/conclusion.md:24`, `docs/slides/architecture.dot:31`, `docs/slides/architecture.svg:151`), and
+"17 cards" survives only in `docs/verification/T06-p1.md`, `docs/verification/T08-docs.md`,
 `docs/verification/T09-mentor-feedback.md` and `tasks/`, which describe past runs and stay as they are.
 
 ## 9. Screenshots
@@ -338,16 +344,36 @@ before the capture. Files and sizes:
 
 ```
 docs/slides/img/dashboard-sales-overview.png   1062x1519
-docs/slides/img/dashboard-channel-branch.png   1062x1335
+docs/slides/img/dashboard-channel-branch.png   1062x1611
 docs/slides/img/dashboard-operations.png       1062x967
-docs/slides/img/dashboard-menu.png             1062x1243
+docs/slides/img/dashboard-menu.png             1062x1519
 docs/slides/img/dashboard-promo.png            1077x886
 ```
 
-They show the Rp labels from section 6, the ten-row tables from section 7, the coverage axis at
-90-100%, and the complete five- and six-row small tables. The window is 1062 px wide, so a half-width
-table is tight but no column is cut at this width; a wider browser gives the same layout with more
-room.
+They show the Rp labels from section 6, the ten-row tables from section 7, the share pies from
+section 10, the coverage axis at 90-100%, and the complete five- and six-row small tables. The window
+is 1062 px wide, so a half-width table is tight but no column is cut at this width; a wider browser
+gives the same layout with more room. The channel and menu shots were retaken after the pie cards;
+the other three did not change.
+
+## 10. Pie versions of the share cards
+
+Ivan asked for a pie version of every card whose metric is a share or a proportion. Two cards carry
+such a metric; the margin percentages, rates and lifts are ratios of a part to its own denominator,
+not compositions, so they stay bars.
+
+| New card | SQL | Rows | Pie settings |
+|---|---|---|---|
+| Net sales share by channel (pie) | `net_sales_share_by_channel.sql` | 5 | `pie.dimension=channel_key`, `pie.metric=share` |
+| Item sales share (pie) | `item_sales_share.sql` | 22 | same, plus `pie.slice_threshold=2` |
+
+Both reuse the SQL of the bar card, so the share cannot drift between the two views. The helper
+`share_pie_settings` in `setup.py` names the dimension and the metric, asks for percentages in the
+legend with one decimal, and turns the total off (a share total of 100% is noise). The menu pie groups
+slices below 2% as "Other". Metabase renders the legend names in this version; the slice sizes carry
+the proportion. Browser check: the channel card is a five-slice donut with a legend of the five
+channels; the menu card shows eight named items plus "3 more". The card count goes from 23 to 25;
+section 8 records the runs and the documents updated, section 7 the layout.
 
 ## Review follow-up (2026-11-29)
 
@@ -358,13 +384,14 @@ ratio, AOV description matches the diagnosis) and raised two nits:
   (118 of 120 expected branch-days).
 - Two cards from T09 ("Orders by channel", "Top 10 branches by net sales") sum every loaded day, so
   the 2026-09-30 late-arrival partition is included. This is the documented exception in the README
-  ("21 of the 23 cards carry a fixed date"), and the Metabase date parameter that would fix it is on
+  ("23 of the 25 cards carry a fixed date"), and the Metabase date parameter that would fix it is on
   `docs/later.md`; it is outside T09b's nine items, so the cards stay as they are.
 
 The screenshots then found two things the API could not see: `number_style: "compact"` was ignored
 (the axis showed 1,000,000,000) and a 9-unit table showed eight rows. Section 6 now scales the value
 and marks it as IDR, section 7 uses 11/12 units, and the browser read-back confirms both. Ivan also
-asked for currency information, which is now on every rupiah axis and table header (section 6).
+asked for currency information, which is now on every rupiah axis and table header (section 6), and
+then for pie versions of the share cards, which section 10 adds.
 
 ## Checks
 
@@ -372,7 +399,7 @@ asked for currency information, which is now on every rupiah axis and table head
 python -m ruff check .           All checks passed!
 python -m ruff format --check .  67 files already formatted
 python -m mypy                    Success: no issues found in 24 source files
-python -m pytest -q              51 passed, 3 skipped in 2.36s
+python -m pytest -q              52 passed, 3 skipped in 2.58s
 ```
 
 The three skips are the SeaweedFS cases (no S3 credentials exported). The generator was not touched,
@@ -381,22 +408,26 @@ so its test suite was not run for this task.
 ## Diff
 
 ```
- README.md                                          |   5 +-
+ README.md                                          |  18 +-
  dashboards/channel_branch/net_sales_per_branch_day.sql |  47 ++++-
  dashboards/menu/item_gross_margin.sql              |   3 +
  dashboards/menu/item_gross_margin_pct.sql          |   3 +
  dashboards/operations/orders_by_hour.sql           |  34 ++-
- dashboards/setup.py                                | 229 ++++++++++++++++++---
- dashboards/tests/test_setup.py                     |  56 ++++-
- docs/slides/img/dashboard-channel-branch.png       | Bin 66882 -> 112646 bytes
- docs/slides/img/dashboard-menu.png                 | Bin 60028 -> 97952 bytes
+ dashboards/setup.py                                | 268 ++++++++++++++++++--
+ dashboards/tests/test_setup.py                     |  74 +++++-
+ docs/conclusion.md                                 |   6 +-
+ docs/slides/architecture.dot                       |   2 +-
+ docs/slides/architecture.png                       | Bin 198968 -> 198752 bytes
+ docs/slides/architecture.svg                       |   2 +-
+ docs/slides/img/dashboard-channel-branch.png       | Bin 66882 -> 130413 bytes
+ docs/slides/img/dashboard-menu.png                 | Bin 60028 -> 121462 bytes
  docs/slides/img/dashboard-operations.png           | Bin 73298 -> 91471 bytes
  docs/slides/img/dashboard-promo.png                | Bin 37265 -> 49982 bytes
  docs/slides/img/dashboard-sales-overview.png       | Bin 90311 -> 134488 bytes
- 12 files changed, 330 insertions(+), 47 deletions(-)
+ 16 files changed, 401 insertions(+), 56 deletions(-)
 ```
 
-This report is the thirteenth file; `git diff --stat main` includes it.
+This report is the seventeenth file; `git diff --stat main` includes it.
 
 Not verified here: the pages at a window wider than the 1062 px used for the screenshots, where a
 half-width table simply gets more room. Everything the script owns — SQL, descriptions, settings and

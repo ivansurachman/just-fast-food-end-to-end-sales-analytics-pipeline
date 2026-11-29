@@ -46,7 +46,7 @@ jff-gen  ->  jff-raw (CSV + manifest, manifest last)
              |
         PostgreSQL analytics  five marts, numerators and denominators only
              |
-        Metabase              five pages, 23 cards; every ratio computed in card SQL
+        Metabase              five pages, 25 cards; every ratio computed in card SQL
 ```
 
 `publish_parquet` also mirrors silver and gold into `jff-lake/<layer>/<table>/order_date=.../part.parquet`.
@@ -196,7 +196,8 @@ which is the point of reading all columns as text.
 
 18 metrics are named in `docs/data-model.md`. **15 are implemented**: all 11 P1 (M1, M2, M3, M4, M6, M7,
 M8, M10, M12, M15, M17) plus four P2 that needed no new gold table (M5 refund rate, M11 peak-hour load,
-M13 item gross margin, M16 promo AOV lift). **23 cards on 5 pages**: every rate has its own card, formatted as a percentage (T09).
+M13 item gross margin, M16 promo AOV lift). **25 cards on 5 pages**: every rate has its own card,
+formatted as a percentage (T09), and each share has a bar and a pie (T09b).
 
 | Page | Cards | Metrics |
 |---|---|---|
@@ -208,16 +209,16 @@ M13 item gross margin, M16 promo AOV lift). **23 cards on 5 pages**: every rate 
 
 Screenshots: `docs/slides/img/dashboard-sales-overview.png`, `dashboard-channel-branch.png`,
 `dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png` (retaken 2026-11-29 after
-T09b, full page in one shot at a 1062 px window; rupiah axes and table headings carry Rp; a
-half-width table is tight at that width, see T06 section 8.5).
+T09b, full page in one shot at a 1062 px window; rupiah axes and table headings carry Rp, and the
+share cards have a bar and a pie; a half-width table is tight at that width, see T06 section 8.5).
 
 Deferred, with reasons: **M9** needs a rolling 28-day peer median per branch and region/outlet type;
 **M14** is an order-level beverage attach measure that no current gold table carries; **M18** needs
 `fact_dq_daily`, which does not exist.
 
-Every card returns the same rows through the API as its `.sql` file run in `psql` (23 of 23, T09),
-and 21 of them filter on the fixed `order_date >= date '2026-10-01'` (`docs/later.md`); the two channel
-and branch totals count every loaded day.
+Every card returns the same rows through the API as its `.sql` file run in `psql` (25 of 25, T09 and
+T09b), and 23 of them filter on the fixed `order_date >= date '2026-10-01'` (`docs/later.md`); the two
+channel and branch totals count every loaded day.
 
 ## Measured resources
 
@@ -266,7 +267,7 @@ Every limitation below has a report behind it.
   (`docs/verification/T04-marts.md`).
 - **A lake partition can outlive its date.** A partition is deleted only when its own date is published
   again; a date that disappears from DuckDB and is never republished keeps its object (T05 section 5).
-- **The dashboard date filter is a fixed date** in 21 of the 23 cards ("Orders by channel" and "Top 10
+- **The dashboard date filter is a fixed date** in 23 of the 25 cards ("Orders by channel" and "Top 10
   branches by net sales" count every loaded day); a different dataset means editing them or
   adding a Metabase parameter (`docs/later.md`).
 - **Adding a mart to an existing dataset needs one wide `load_marts --lookback-days` run**; the daily window
