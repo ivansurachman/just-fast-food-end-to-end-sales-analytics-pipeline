@@ -215,7 +215,8 @@ Deferred, with reasons: **M9** needs a rolling 28-day peer median per branch and
 `fact_dq_daily`, which does not exist.
 
 Every card returns the same rows through the API as its `.sql` file run in `psql` (23 of 23, T09),
-and the dashboard date filter is a fixed `order_date >= date '2026-10-01'` in all of them (`docs/later.md`).
+and 21 of them filter on the fixed `order_date >= date '2026-10-01'` (`docs/later.md`); the two channel
+and branch totals count every loaded day.
 
 ## Measured resources
 
@@ -264,8 +265,8 @@ Every limitation below has a report behind it.
   (`docs/verification/T04-marts.md`).
 - **A lake partition can outlive its date.** A partition is deleted only when its own date is published
   again; a date that disappears from DuckDB and is never republished keeps its object (T05 section 5).
-- **The dashboard date filter is a fixed date** in 21 of the 23 cards (the two channel and branch totals
-  aggregate every loaded day); a different dataset means editing them or
+- **The dashboard date filter is a fixed date** in 21 of the 23 cards ("Orders by channel" and "Top 10
+  branches by net sales" count every loaded day); a different dataset means editing them or
   adding a Metabase parameter (`docs/later.md`).
 - **Adding a mart to an existing dataset needs one wide `load_marts --lookback-days` run**; the daily window
   only rewrites its own 10 days (T06, the repair of 2026-09-30).

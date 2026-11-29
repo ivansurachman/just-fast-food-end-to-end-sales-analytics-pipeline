@@ -324,21 +324,21 @@ class Metabase:
 
         Updating matters: the SQL of a card lives in this repository, so re-running the setup after
         changing a file must change the card, not leave the old query in Metabase. Only the fields
-        this script owns are sent, so a dashboard or a display setting changed in the UI is kept.
+        this script owns are sent: name, description, display and the SQL, plus the visualization
+        settings of the cards that define them (the rate cards). A chart customised in the UI keeps
+        its settings on every other card.
         """
         for card in self.search("card"):
             if card.get("name") == name:
                 owned: dict[str, Any] = {
                     key: definition[key]
-                    for key in (
-                        "name",
-                        "description",
-                        "display",
-                        "dataset_query",
-                        "visualization_settings",
-                    )
+                    for key in ("name", "description", "display", "dataset_query")
                     if key in definition
                 }
+                # Only the cards that define settings (the rate cards) own them; a chart customised
+                # in the UI on any other card keeps what the UI put there.
+                if definition.get("visualization_settings"):
+                    owned["visualization_settings"] = definition["visualization_settings"]
                 self.request("PUT", f"/card/{card['id']}", owned)
                 LOG.info("card %s updated (id %s)", name, card["id"])
                 return int(card["id"])

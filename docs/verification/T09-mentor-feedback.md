@@ -115,9 +115,10 @@ Promo AOV lift (56):               {"column_settings": {"[\"name\",\"aov_lift\"]
 Orders by hour and weekday (50):   {"graph.dimensions": ["hour_local", "weekday"], "graph.metrics": ["orders"]}
 ```
 
-`dashboards/setup.py` now also owns `visualization_settings` on update (before T09 it left them to the
-UI), so the settings above are written by the script, not by hand. Replaced cards go in `RETIRED`
-("Refund rate", "Item sales mix") and are archived on every run.
+`dashboards/setup.py` now sends `visualization_settings` on update **for the cards that define them**
+(the rate cards), so the settings above are written by the script, not by hand; on every other card the
+field is left out of the payload, so a chart customised in the UI keeps its settings. Replaced cards go in
+`RETIRED` ("Refund rate", "Item sales mix") and are archived on every run.
 
 ## Acceptance
 
@@ -149,6 +150,16 @@ after:  (no matches)
 ```
 
 The screenshots in `docs/slides/img/` are from 2026-11-23 and show the 17-card layout; they are stale.
+
+## Review follow-up (2026-11-29)
+
+The reviewer accepted both mentor points and found three documentation inconsistencies, all closed here:
+
+| Finding | Fix |
+|---|---|
+| README said the fixed date filter is "in all of them", contradicting the 21-of-23 line below it | the sentence now says 21 of them filter and names the two that do not |
+| "the two channel and branch totals" could be read as the Channel and branch page | the cards are named: "Orders by channel" and "Top 10 branches by net sales" |
+| The `ensure_card` docstring still promised that a display setting changed in the UI is kept, while the payload overwrote `visualization_settings` | settings are now sent only for cards that define them (the rate cards); the docstring says so, and a test asserts that a plain card's payload has no `visualization_settings` |
 
 ## Cards Ivan must look at in the browser
 

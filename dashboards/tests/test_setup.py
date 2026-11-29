@@ -123,6 +123,30 @@ def test_card_definition_uses_the_card_description_when_it_has_one() -> None:
     assert str(definition["description"]).startswith("Refunds arrive up to 8 days")
 
 
+def test_ensure_card_sends_settings_only_for_cards_that_define_them() -> None:
+    payloads: list[dict[str, object]] = []
+
+    class Client(FakeMetabase):
+        def search(self, model: str) -> list[dict[str, object]]:
+            return [{"name": "Card", "id": 5}]
+
+        def request(
+            self, method: str, path: str, payload: dict[str, object] | None = None
+        ) -> tuple[int, object]:
+            payloads.append(payload or {})
+            return 200, {}
+
+    client = Client({})
+    plain = {"name": "Card", "description": "d", "display": "line", "dataset_query": {"q": 1}}
+    formatted = {**plain, "visualization_settings": setup.percent_settings("x")}
+
+    client.ensure_card("Card", {**plain, "visualization_settings": {}})
+    client.ensure_card("Card", formatted)
+
+    assert "visualization_settings" not in payloads[0], "a UI setting on a plain card must survive"
+    assert payloads[1]["visualization_settings"] == setup.percent_settings("x")
+
+
 def test_archive_retired_archives_only_the_replaced_cards() -> None:
     calls: list[tuple[str, str, object]] = []
 
