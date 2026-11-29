@@ -149,7 +149,14 @@ before: README.md:49, :199, :217, :265; docs/conclusion.md:10, :24, :81; docs/sl
 after:  (no matches)
 ```
 
-The screenshots in `docs/slides/img/` are from 2026-11-23 and show the 17-card layout; they are stale.
+The screenshots in `docs/slides/img/` were retaken on 2026-11-29 with the in-app browser, at Ivan's
+request (the task itself said he would take them): the five pages now show the 23-card layout, each page
+captured in viewport slices and stitched. What the images show, checked by eye: the nine rate cards carry a
+percent axis with one decimal (cancellation 0–4.0%, refund 0–1.0%, share 0–35%, margin 0–70%, coverage
+0–100%, item share 0–15%, item margin 0–100%, discount 0–25%, lift −20%…30%), the lines sit in a readable
+band instead of flat at the bottom, and "Orders by hour and weekday" draws one line per weekday. The window
+is 1056 px wide, so a half-width table can still clip its last column (the channel contribution margin
+table does).
 
 ## Review follow-up (2026-11-29)
 
@@ -174,5 +181,5 @@ changed shape (one line per weekday).
 - No mart, model or DAG changed; every number comes from the existing marts.
 - The refund rate now ends at 2026-11-08 for this dataset; when a new day is loaded, the bound moves with
   `max(order_date)`.
-- Until Ivan has looked at the nine cards, their rendering is unverified: the API proves the settings and
-  the rows, not that the chart looks right.
+- The screenshots taken on 2026-11-29 show the nine rate cards rendering with the settings applied (percent
+  axis with one decimal, values inside the band). Ivan still has the final look.

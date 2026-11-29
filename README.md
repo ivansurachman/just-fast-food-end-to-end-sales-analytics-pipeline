@@ -207,8 +207,8 @@ M13 item gross margin, M16 promo AOV lift). **23 cards on 5 pages**: every rate 
 | Promo | 3 | M15, M16 and the average order value behind it |
 
 Screenshots: `docs/slides/img/dashboard-sales-overview.png`, `dashboard-channel-branch.png`,
-`dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png` (taken 2026-11-23, before T09 split
-the rate cards, at a 1056 px window, so half-width tables clip their last column; see T06 section 8.5).
+`dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png` (retaken 2026-11-29 at a 1056 px
+window, so a half-width table can clip its last column; see T06 section 8.5).
 
 Deferred, with reasons: **M9** needs a rolling 28-day peer median per branch and region/outlet type;
 **M14** is an order-level beverage attach measure that no current gold table carries; **M18** needs
