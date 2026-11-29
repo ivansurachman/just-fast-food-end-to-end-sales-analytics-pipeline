@@ -46,7 +46,7 @@ jff-gen  ->  jff-raw (CSV + manifest, manifest last)
              |
         PostgreSQL analytics  five marts, numerators and denominators only
              |
-        Metabase              five pages, 17 cards; every ratio computed in card SQL
+        Metabase              five pages, 23 cards; every ratio computed in card SQL
 ```
 
 `publish_parquet` also mirrors silver and gold into `jff-lake/<layer>/<table>/order_date=.../part.parquet`.
@@ -196,25 +196,25 @@ which is the point of reading all columns as text.
 
 18 metrics are named in `docs/data-model.md`. **15 are implemented**: all 11 P1 (M1, M2, M3, M4, M6, M7,
 M8, M10, M12, M15, M17) plus four P2 that needed no new gold table (M5 refund rate, M11 peak-hour load,
-M13 item gross margin, M16 promo AOV lift). **17 cards on 5 pages** (`docs/verification/T06-p1.md`).
+M13 item gross margin, M16 promo AOV lift). **23 cards on 5 pages**: every rate has its own card, formatted as a percentage (T09).
 
 | Page | Cards | Metrics |
 |---|---|---|
 | Sales overview | 7 | M1, M2, M3, M4, M5, plus orders by channel and top 10 branches |
-| Channel and branch | 3 | M6, M7, M8 |
+| Channel and branch | 5 | M6 and its share, M7 and its percentage, M8 |
 | Operations | 3 | M10, M11, M17 |
-| Menu | 2 | M12, M13 |
-| Promo | 2 | M15, M16 |
+| Menu | 5 | M12 (quantity, amount, share), M13 and its percentage |
+| Promo | 3 | M15, M16 and the average order value behind it |
 
 Screenshots: `docs/slides/img/dashboard-sales-overview.png`, `dashboard-channel-branch.png`,
-`dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png` (taken 2026-11-23 at a 1056 px
-window, so half-width tables clip their last column; see T06 section 8.5).
+`dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png` (taken 2026-11-23, before T09 split
+the rate cards, at a 1056 px window, so half-width tables clip their last column; see T06 section 8.5).
 
 Deferred, with reasons: **M9** needs a rolling 28-day peer median per branch and region/outlet type;
 **M14** is an order-level beverage attach measure that no current gold table carries; **M18** needs
 `fact_dq_daily`, which does not exist.
 
-Every card returns the same rows through the API as its `.sql` file run in `psql` (17 of 17, T06 section 3),
+Every card returns the same rows through the API as its `.sql` file run in `psql` (23 of 23, T09),
 and the dashboard date filter is a fixed `order_date >= date '2026-10-01'` in all of them (`docs/later.md`).
 
 ## Measured resources
@@ -252,8 +252,10 @@ Every limitation below has a report behind it.
 - **Synthetic data.** The generator's assumptions are the world: commission rates are placeholder
   percentages, not platform contracts, and every insight inherits the generator's behaviour
   (`docs/data-profile.md`).
-- **The newest day is provisional.** Its late orders and refunds arrive in the next day's file, so its
-  partition is rewritten on the next run (T04).
+- **The newest day is provisional, and refund measures for longer.** Late orders for a day arrive in the
+  next day's file, so that day is rewritten on the next run; refunds arrive up to 8 days after the order
+  (`docs/verification/T04-marts.md`), so the refund rate card closes its range nine days before the newest
+  order date (T09).
 - **`fact_branch_day` starts at the first file date.** 2026-09-30 has orders (late arrivals of the 10-01
   file) but no file of its own, so it is not a coverage day (T06 section 2).
 - **Orphan refunds before the window.** 163 refund rows reference orders dated 2026-09-23 .. 2026-09-30,
@@ -262,7 +264,8 @@ Every limitation below has a report behind it.
   (`docs/verification/T04-marts.md`).
 - **A lake partition can outlive its date.** A partition is deleted only when its own date is published
   again; a date that disappears from DuckDB and is never republished keeps its object (T05 section 5).
-- **The dashboard date filter is a fixed date** in all 17 cards; a different dataset means editing them or
+- **The dashboard date filter is a fixed date** in 21 of the 23 cards (the two channel and branch totals
+  aggregate every loaded day); a different dataset means editing them or
   adding a Metabase parameter (`docs/later.md`).
 - **Adding a mart to an existing dataset needs one wide `load_marts --lookback-days` run**; the daily window
   only rewrites its own 10 days (T06, the repair of 2026-09-30).
