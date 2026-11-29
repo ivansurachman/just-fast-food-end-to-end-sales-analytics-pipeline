@@ -283,8 +283,8 @@ Operations          Average orders by hour/weekday    0, 0  x24 y6
 Menu                Item quantity sold                0, 0  x12 y6
                     Item sales amount                 0,12  x12 y6
                     Item sales share                  6, 0  x12 y6
-                    Item gross margin                 6,12  x12 y11
-                    Item sales share (pie)           17, 0  x24 y6
+                    Item sales share (pie)           6,12  x12 y6
+                    Item gross margin                12, 0  x24 y11
                     Item gross margin %              23, 0  x24 y6
 Promo               Discount rate by promo            0, 0  x12 y6
                     Promo AOV                         0,12  x12 y9
@@ -299,7 +299,7 @@ five rows, Promo AOV 9 units for six. The two cards that used to hang alone on t
 "Item gross margin %", Promo "Promo AOV lift") are now full page width (`x24`), and the bar that
 shared the margin table's row moved beside the branch-day table, so no half-width card sits alone.
 The two share pies sit in the layout without overlap: the channel pie beside the margin %, the menu
-pie full width between the margin table and the margin % chart.
+pie beside the item sales share bar, with the full-width item margin table below them.
 
 ## 8. Rebuild, idempotence, no orphan
 
@@ -420,7 +420,7 @@ so its test suite was not run for this task.
  docs/slides/architecture.png                       | Bin 198968 -> 198752 bytes
  docs/slides/architecture.svg                       |   2 +-
  docs/slides/img/dashboard-channel-branch.png       | Bin 66882 -> 130413 bytes
- docs/slides/img/dashboard-menu.png                 | Bin 60028 -> 121462 bytes
+ docs/slides/img/dashboard-menu.png                 | Bin 60028 -> 121786 bytes
  docs/slides/img/dashboard-operations.png           | Bin 73298 -> 91471 bytes
  docs/slides/img/dashboard-promo.png                | Bin 37265 -> 49982 bytes
  docs/slides/img/dashboard-sales-overview.png       | Bin 90311 -> 134488 bytes
