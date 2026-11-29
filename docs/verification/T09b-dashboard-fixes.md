@@ -212,8 +212,9 @@ with `round(...)::bigint`, so no decimals (the API returns 0 float values). Firs
 `top 10, branch 42, 11322000`; last row `bottom 10, branch 69, 3892425`.
 
 `Channel contribution margin` now spans the full row (`size_x = 24`), so the `contribution_margin`
-column that the half-width table used to clip is inside the card. The bar that shared its row moved to
-the next row beside the branch-day table (layout in section 7).
+column that the half-width table used to clip is inside the card. Its percentage bar moved to the row
+below, and later beside the share pie when the pie took its place; the branch-day table is full width
+at the bottom (layout in section 7).
 
 ## 6. Rupiah units and currency labels
 
@@ -329,9 +330,11 @@ orphan count is computed against `PAGES` and `RETIRED` (cards in the analytics d
 explains), so the zero is not just a count of failures.
 
 Every card's row count through the API equals the count of its `.sql` file run in `psql` (25 of 25),
-in the same run that read the layout above. The nine-item work kept 23 cards; the pie addendum took
-the branch to 25. The living documents say 25 (`README.md:49`, `README.md:199`, `docs/conclusion.md:10`,
-`docs/conclusion.md:24`, `docs/slides/architecture.dot:31`, `docs/slides/architecture.svg:151`), and
+in the same run that read the layout above. The two pie cards reuse the share SQL that T09
+reconciled; their API rows (5 and 22) are the counts those files return in psql. The nine-item work
+kept 23 cards; the pie addendum took the branch to 25. The living documents say 25 (`README.md:49`,
+`README.md:199`, `docs/conclusion.md:10`, `docs/conclusion.md:24`, `docs/slides/architecture.dot:31`,
+`docs/slides/architecture.svg:151`), and
 "17 cards" survives only in `docs/verification/T06-p1.md`, `docs/verification/T08-docs.md`,
 `docs/verification/T09-mentor-feedback.md` and `tasks/`, which describe past runs and stay as they are.
 
@@ -368,12 +371,13 @@ not compositions, so they stay bars.
 | Item sales share (pie) | `item_sales_share.sql` | 22 | same, plus `pie.slice_threshold=2` |
 
 Both reuse the SQL of the bar card, so the share cannot drift between the two views. The helper
-`share_pie_settings` in `setup.py` names the dimension and the metric, asks for percentages in the
-legend with one decimal, and turns the total off (a share total of 100% is noise). The menu pie groups
-slices below 2% as "Other". Metabase renders the legend names in this version; the slice sizes carry
-the proportion. Browser check: the channel card is a five-slice donut with a legend of the five
-channels; the menu card shows eight named items plus "3 more". The card count goes from 23 to 25;
-section 8 records the runs and the documents updated, section 7 the layout.
+`share_pie_settings` in `setup.py` names the dimension and the metric, turns the total off (a share
+total of 100% is noise) and sets `pie.percent_visibility` to `legend` with one decimal; the rendered
+legend showed the names only, so that setting is stored but its visible effect is not verified (the
+same class of gap as the compact style in section 6). The menu pie groups slices below 2% into one
+slice, which the legend shows as "3 more". Browser check: the channel card is a five-slice donut with
+a legend of the five channels; the menu card shows eight named items plus "3 more". The card count
+goes from 23 to 25; section 8 records the runs and the documents updated, section 7 the layout.
 
 ## Review follow-up (2026-11-29)
 
@@ -413,7 +417,7 @@ so its test suite was not run for this task.
  dashboards/menu/item_gross_margin.sql              |   3 +
  dashboards/menu/item_gross_margin_pct.sql          |   3 +
  dashboards/operations/orders_by_hour.sql           |  34 ++-
- dashboards/setup.py                                | 268 ++++++++++++++++++--
+ dashboards/setup.py                                | 270 ++++++++++++++++++--
  dashboards/tests/test_setup.py                     |  74 +++++-
  docs/conclusion.md                                 |   6 +-
  docs/slides/architecture.dot                       |   2 +-
@@ -424,7 +428,7 @@ so its test suite was not run for this task.
  docs/slides/img/dashboard-operations.png           | Bin 73298 -> 91471 bytes
  docs/slides/img/dashboard-promo.png                | Bin 37265 -> 49982 bytes
  docs/slides/img/dashboard-sales-overview.png       | Bin 90311 -> 134488 bytes
- 16 files changed, 401 insertions(+), 56 deletions(-)
+ 16 files changed, 403 insertions(+), 56 deletions(-)
 ```
 
 This report is the seventeenth file; `git diff --stat main` includes it.

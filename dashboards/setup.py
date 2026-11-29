@@ -378,7 +378,9 @@ PAGES: Final = (
                 6,
                 12,
                 settings=share_pie_settings("menu_item_key", "share", slice_threshold=2),
-                description=("The item sales mix as a pie; slices below 2% are grouped as Other."),
+                description=(
+                    "The item sales mix as a pie; slices below 2% are grouped into one slice."
+                ),
             ),
             CardSpec(
                 "Item gross margin %",
