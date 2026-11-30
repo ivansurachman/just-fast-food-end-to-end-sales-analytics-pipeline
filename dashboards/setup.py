@@ -248,6 +248,8 @@ PAGES: Final = (
                 12,
                 settings=percent_settings("share"),
             ),
+            # The bar and the pie share net_sales_by_channel.sql on purpose: the pie is sized by the
+            # same net_sales, so the two views cannot drift. Metabase keys cards by name, not file.
             CardSpec(
                 "Net sales share by channel (pie)",
                 "net_sales_by_channel.sql",

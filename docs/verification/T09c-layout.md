@@ -105,6 +105,13 @@ The card count stays 25.
 
 `dim_branch` (DuckDB) for the five branches:
 
+```sql
+select branch_key, branch_code, branch_name, city, region, outlet_type, size_tier, open_date
+from dim_branch
+where branch_key in (119, 83, 42, 56, 66)
+order by branch_key
+```
+
 | branch | city / region | outlet_type | size_tier | open_date |
 |---|---|---|---|---|
 | 42 | Depok / Jabodetabek | restaurant | large | 2022-05-21 |
@@ -115,6 +122,23 @@ The card count stays 25.
 
 `mart_branch_coverage` over the window:
 
+```sql
+select branch_key,
+       count(*) filter (where is_expected) as expected_days,
+       count(*) filter (where is_expected and orders_received > 0) as received_days,
+       sum(orders_received) as orders_received,
+       sum(late_arrival_orders) as late_orders,
+       sum(net_amount) as net_amount,
+       round(sum(net_amount) filter (where is_expected)::numeric
+             / nullif(count(*) filter (where is_expected), 0)) as net_per_expected_day,
+       min(order_date) filter (where is_expected) as first_expected,
+       max(order_date) filter (where is_expected) as last_expected
+from mart_branch_coverage
+where branch_key in (119, 83, 42, 56, 66)
+group by 1
+order by 1
+```
+
 | branch | expected days | received days | net sales | net sales per expected day |
 |---|---|---|---|---|
 | 42 | 48 | 48 | 543,456,000 | 11,322,000 |
@@ -123,9 +147,18 @@ The card count stays 25.
 | 83 | 48 | 48 | 155,277,850 | 3,234,955 |
 | 119 | 48 | 47 | 121,988,250 | 2,541,422 |
 
-Channels with orders (`mart_sales_day_branch_channel`): 42, 56 and 66 have all five
-(`offline_dine_in`, `offline_takeaway`, `grabfood`, `gofood`, `shopeefood`); 83 and 119 have only
-`grabfood`, `gofood`, `shopeefood`.
+Channels with orders (`mart_sales_day_branch_channel`):
+
+```sql
+select branch_key, channel_key, sum(total_orders) as orders, sum(net_amount) as net_sales
+from mart_sales_day_branch_channel
+where branch_key in (119, 83, 42, 56, 66)
+group by 1, 2
+order by 1, 3 desc
+```
+
+42, 56 and 66 have all five (`offline_dine_in`, `offline_takeaway`, `grabfood`, `gofood`,
+`shopeefood`); 83 and 119 have only `grabfood`, `gofood`, `shopeefood`.
 
 The generator makes both differences on purpose:
 
@@ -191,12 +224,12 @@ The three skips are the SeaweedFS cases (no S3 credentials exported). The genera
 ```
  README.md                                    |   7 +--
  dashboards/menu/item_sales_share_pie.sql     | 32 +++++++++++++
- dashboards/setup.py                          | 66 ++++++++++++++-------------
+ dashboards/setup.py                          | 68 +++++++++++++++------------
  dashboards/tests/test_setup.py               | 18 +++-----
  docs/slides/img/dashboard-channel-branch.png | Bin 130413 -> 156671 bytes
  docs/slides/img/dashboard-menu.png           | Bin 121786 -> 123108 bytes
  docs/slides/img/dashboard-promo.png          | Bin 49982 -> 53411 bytes
- 7 files changed, 77 insertions(+), 46 deletions(-)
+ 7 files changed, 79 insertions(+), 46 deletions(-)
 ```
 
 This report is the eighth file; `git diff --stat main` includes it. The sales-overview and operations
