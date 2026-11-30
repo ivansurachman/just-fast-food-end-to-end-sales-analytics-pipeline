@@ -208,9 +208,10 @@ formatted as a percentage (T09), and each share has a bar and a pie (T09b).
 | Promo | 3 | M15, M16 and the average order value behind it |
 
 Screenshots: `docs/slides/img/dashboard-sales-overview.png`, `dashboard-channel-branch.png`,
-`dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png` (retaken 2026-11-29 after
-T09b, full page in one shot at a 1062 px window; rupiah axes and table headings carry Rp, and the
-share cards have a bar and a pie; a half-width table is tight at that width, see T06 section 8.5).
+`dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png` (retaken 2026-11-30 after
+T09c, full page in one shot at a 1062 px window; rupiah axes and table headings carry Rp, the pies
+show percentages on the slices, all seven promo labels are visible, and the branch-day table shows
+all 20 rows; a half-width table is tight at that width, see T06 section 8.5).
 
 Deferred, with reasons: **M9** needs a rolling 28-day peer median per branch and region/outlet type;
 **M14** is an order-level beverage attach measure that no current gold table carries; **M18** needs

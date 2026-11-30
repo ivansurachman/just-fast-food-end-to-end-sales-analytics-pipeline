@@ -3,9 +3,9 @@ opencode-go/deepseek-v4.1-flash
 # T09c verification: pie percentages, promo labels, branch-day table, low-sales diagnosis
 
 Task: Ivan's T09c follow-up. Branch `task/T09c-layout` from `main` at `147c680`. Date 2026-11-30.
-No mart, dbt model, DAG or pipeline SQL changed; the work is in `dashboards/`. No screenshot was
-taken (the task asks for one only when Ivan asks); the in-app browser was used only to read back the
-rendered labels and table rows that item 1, 2 and 3 require.
+No mart, dbt model, DAG or pipeline SQL changed; the work is in `dashboards/`. The in-app browser was
+used to read back the rendered labels and table rows that items 1, 2 and 3 require; Ivan asked for the
+screenshots at the end and they were retaken (section 5).
 
 ## 1. Pie percentages on the slices
 
@@ -158,7 +158,22 @@ still finds 25 in the README, conclusion and architecture. The temporary card us
 showed up as `orphan card: TMP pie raw amounts` while it existed; it is archived and the final runs
 show zero orphans.
 
-The five PNGs in `docs/slides/img/` predate T09c and were not retaken, per the instruction.
+### Screenshots (Ivan asked at the end)
+
+The five PNGs were retaken on 2026-11-30 with the in-app browser: one full-page shot per page, no
+stitching, the inner scroll container expanded to its content height and tooltips hidden.
+
+```
+docs/slides/img/dashboard-sales-overview.png   1062x1519
+docs/slides/img/dashboard-channel-branch.png   1062x2393
+docs/slides/img/dashboard-operations.png       1062x967
+docs/slides/img/dashboard-menu.png             1062x1703
+docs/slides/img/dashboard-promo.png            1077x886
+```
+
+The channel and menu pages are much taller than in T09b because the pies are 10 units and the
+branch-day table is 19; the shots show the pie percentages, the seven rotated promo labels, the
+20-row branch table and the six-row promo AOV table. The README keeps the new date and the note.
 
 ## Checks
 
@@ -174,14 +189,18 @@ The three skips are the SeaweedFS cases (no S3 credentials exported). The genera
 ## Diff
 
 ```
- dashboards/menu/item_sales_share_pie.sql | 32 ++++++++++++++++
- dashboards/setup.py                      | 66 +++++++++++++++++---------------
- dashboards/tests/test_setup.py           | 18 +++------
- 3 files changed, 73 insertions(+), 43 deletions(-)
+ README.md                                    |   7 +--
+ dashboards/menu/item_sales_share_pie.sql     | 32 +++++++++++++
+ dashboards/setup.py                          | 66 ++++++++++++++-------------
+ dashboards/tests/test_setup.py               | 18 +++-----
+ docs/slides/img/dashboard-channel-branch.png | Bin 130413 -> 156671 bytes
+ docs/slides/img/dashboard-menu.png           | Bin 121786 -> 123108 bytes
+ docs/slides/img/dashboard-promo.png          | Bin 49982 -> 53411 bytes
+ 7 files changed, 77 insertions(+), 46 deletions(-)
 ```
 
-This report is the fourth file; `git diff --stat main` includes it.
+This report is the eighth file; `git diff --stat main` includes it. The sales-overview and operations
+PNGs came out byte-identical to the T09b ones, so they do not appear.
 
-Not verified here: the screenshots (not taken) and the pages at a window wider than the in-app
-browser. The pie labels, promo labels, table rows and settings above were read from the rendered page
-and the API.
+Not verified here: the pages at a window wider than the in-app browser used for the screenshots. The
+pie labels, promo labels, table rows and settings above were read from the rendered page and the API.
