@@ -139,27 +139,21 @@ def rupiah_table_settings(*columns: str) -> dict[str, Any]:
     }
 
 
-def share_pie_settings(
-    dimension: str, metric: str, *, slice_threshold: int | None = None
-) -> dict[str, Any]:
-    """Metabase settings for a share as a pie: one slice per member, percentages in the legend.
+def share_pie_settings(dimension: str, metric: str) -> dict[str, Any]:
+    """Metabase settings for a share as a pie, with the percentage on every slice.
 
-    The metric is the fraction the share card already returns (0.321); the pie normalises the
-    slices, so the fractions and the raw amounts give the same picture. `slice_threshold` groups
-    the smallest slices into "Other" when a card has too many members for a readable pie.
+    The metric is a raw amount, not the fraction: v0.65.3 computes each slice's percentage from the
+    metric and renders it inside the slice, while a fraction metric leaves those inside labels blank
+    (verified in the browser on 2026-11-30). The pie size carries the share either way.
     """
-    settings: dict[str, Any] = {
+    return {
         "pie.dimension": dimension,
         "pie.metric": metric,
-        "pie.percent_visibility": "legend",
-        "pie.decimal_places": 1,
+        "pie.percent_visibility": "inside",
+        "pie.decimal_places": 2,
         "pie.show_legend": True,
         "pie.show_total": False,
-        "column_settings": {f'["name","{metric}"]': {"number_style": "percent", "decimals": 1}},
     }
-    if slice_threshold is not None:
-        settings["pie.slice_threshold"] = slice_threshold
-    return settings
 
 
 # Cards this script created before and replaced: T09 split the mixed rate cards, T09b renamed the
@@ -256,26 +250,31 @@ PAGES: Final = (
             ),
             CardSpec(
                 "Net sales share by channel (pie)",
-                "net_sales_share_by_channel.sql",
+                "net_sales_by_channel.sql",
                 "pie",
                 6,
                 0,
-                settings=share_pie_settings("channel_key", "share"),
-                description=("The same share as the bar, drawn as a pie: one slice per channel."),
+                24,
+                size_y=10,
+                settings=share_pie_settings("channel_key", "net_sales"),
+                description=(
+                    "The same net sales as the bar, as a pie; each slice shows its percentage."
+                ),
             ),
             CardSpec(
                 "Channel contribution margin %",
                 "channel_contribution_margin_pct.sql",
                 "bar",
-                6,
-                12,
+                16,
+                0,
+                24,
                 settings=percent_settings("contribution_margin_pct"),
             ),
             CardSpec(
                 "Channel contribution margin",
                 "channel_contribution_margin.sql",
                 "table",
-                12,
+                22,
                 0,
                 24,
                 size_y=7,
@@ -287,10 +286,10 @@ PAGES: Final = (
                 "Net sales per branch-day",
                 "net_sales_per_branch_day.sql",
                 "table",
-                19,
+                29,
                 0,
                 24,
-                size_y=12,
+                size_y=19,
                 settings=rupiah_table_settings("net_sales_per_branch_day"),
                 description=(
                     "Net sales per expected branch-day, the ten highest and ten lowest branches, "
@@ -361,7 +360,7 @@ PAGES: Final = (
                 "Item gross margin",
                 "item_gross_margin.sql",
                 "table",
-                12,
+                22,
                 0,
                 24,
                 size_y=11,
@@ -373,22 +372,24 @@ PAGES: Final = (
             ),
             CardSpec(
                 "Item sales share (pie)",
-                "item_sales_share.sql",
+                "item_sales_share_pie.sql",
                 "pie",
-                6,
                 12,
-                settings=share_pie_settings("menu_item_key", "share", slice_threshold=2),
+                0,
+                24,
+                size_y=10,
+                settings=share_pie_settings("item_label", "line_amount"),
                 description=(
-                    "The item sales mix as a pie; slices below 2% are grouped into one slice."
+                    "The five largest items and all the rest as Lainnya; each slice shows its "
+                    "percentage."
                 ),
             ),
             CardSpec(
                 "Item gross margin %",
                 "item_gross_margin_pct.sql",
                 "bar",
-                23,
-                0,
-                24,
+                6,
+                12,
                 settings=percent_settings("gross_margin_pct"),
                 description=(
                     "UNKNOWN is excluded: it has no cost of goods, so its 100% margin is an "
@@ -408,7 +409,10 @@ PAGES: Final = (
                 "bar",
                 0,
                 0,
-                settings=percent_settings("discount_rate"),
+                settings={
+                    **percent_settings("discount_rate"),
+                    "graph.x_axis.axis_enabled": "rotate-45",
+                },
             ),
             CardSpec(
                 "Promo AOV",

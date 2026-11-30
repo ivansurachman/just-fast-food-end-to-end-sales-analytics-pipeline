@@ -119,22 +119,16 @@ def test_rupiah_axis_settings_scale_the_value_and_label_the_currency() -> None:
     assert settings["graph.y_axis.auto_range"] is True
 
 
-def test_share_pie_settings_pick_the_dimension_and_metric() -> None:
-    settings = setup.share_pie_settings("channel_key", "share")
+def test_share_pie_settings_put_the_percentage_on_the_slice() -> None:
+    settings = setup.share_pie_settings("channel_key", "net_sales")
 
     assert settings["pie.dimension"] == "channel_key"
-    assert settings["pie.metric"] == "share"
-    assert settings["pie.percent_visibility"] == "legend"
-    assert settings["pie.decimal_places"] == 1
+    assert settings["pie.metric"] == "net_sales"
+    assert settings["pie.percent_visibility"] == "inside"
+    assert settings["pie.decimal_places"] == 2
     assert settings["pie.show_total"] is False
-    assert settings["column_settings"]['["name","share"]'] == {
-        "number_style": "percent",
-        "decimals": 1,
-    }
+    assert "column_settings" not in settings
     assert "pie.slice_threshold" not in settings
-
-    grouped = setup.share_pie_settings("menu_item_key", "share", slice_threshold=2)
-    assert grouped["pie.slice_threshold"] == 2
 
 
 def test_rupiah_table_settings_put_the_unit_in_each_header() -> None:
