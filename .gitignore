@@ -62,3 +62,14 @@ graphify-out/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local bootcamp guidelines, handoff notes, and slide drafts/decks (not for public repo)
+docs/project-guideline/
+docs/slides/final-slide-spec.md
+docs/slides/cp1-slide-spec.md
+docs/slides/*.pptx
+
+# Microsoft Office temporary lock files
+~$*.pptx
+~$*.xlsx
+~$*.docx
