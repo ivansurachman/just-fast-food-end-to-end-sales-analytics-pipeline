@@ -8,7 +8,7 @@ was hoped.
 - Design, decisions and the window numbers: `docs/pipeline-design.md`
 - Architecture Decision Records (ADRs) with code pointers & 100x scaling: `docs/architecture-decisions.md`
 - What was measured, task by task: `docs/verification/`
-- Public dataset E2E validation (Olist Brazilian E-Commerce): `docs/verification/T10-public-dataset.md`
+- Public dataset adapter, schema mapping & JFF-vs-Olist comparison: `docs/public-dataset-olist.md` (verification log: `docs/verification/T10-public-dataset.md`)
 - Demo storyline and the one-day procedure: `docs/demo-script.md`
 - Security posture and scan results: `docs/security.md`
 
@@ -339,7 +339,7 @@ dashboards/           setup.py, setup_olist.py, and one SQL file per card (sales
 generator/            the seeded synthetic data generator (its own venv and constraints)
 infra/                Postgres roles, SeaweedFS entrypoints, Airflow init and install scripts
 tools/                gen_env.py, run_backfill.py, run_olist_backfill.py, check_secrets.py
-docs/                 design, ADRs, data model and dictionary, versions, security, demo script, verification
+docs/                 design, ADRs, Olist public guide, data model and dictionary, versions, security, demo script, verification
 sample-data/          seven days at --scale 0.02, byte-identical to a Linux run
 compose.yaml          the six services and three one-shot helpers
 Containerfile         the Airflow image (generator venv, dbt venv, DuckDB extensions)
