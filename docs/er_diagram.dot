@@ -4,7 +4,7 @@
 //     "apk add --no-cache graphviz >/dev/null && neato -n2 -Tpng /w/er_diagram.dot -o /w/er_diagram.png \
 //      && neato -n2 -Tsvg /w/er_diagram.dot -o /w/er_diagram.svg"
 // Panel A: order facts with their dimensions. Panel B: coverage and the planned DQ fact.
-// Panel C: the five marts PostgreSQL holds for Metabase.
+// Panel C: the six marts and three reference dimensions PostgreSQL holds for Metabase.
 // Notation: a bar marks the "one" side, a crow's foot marks the "many" side.
 digraph gold {
   splines=line; outputorder=edgesfirst; dpi=150;
@@ -13,7 +13,7 @@ digraph gold {
 
   titleA [label=<<B>A. Order star schema (gold, DuckDB)</B>>, fontsize=14, pos="-20,640!"];
   titleB [label=<<B>B. Branch coverage and the planned DQ fact</B>>, fontsize=14, pos="-20,-70!"];
-  titleC [label=<<B>C. Marts (PostgreSQL analytics, read by Metabase)</B>>, fontsize=14, pos="-20,-500!"];
+  titleC [label=<<B>C. Marts &amp; Reference Dimensions (PostgreSQL analytics &amp; analytics_public, read by Metabase)</B>>, fontsize=14, pos="-20,-500!"];
 
   fact_order [pos="250,330!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="#fff4e0">
     <TR><TD BGCOLOR="#f0a030" COLSPAN="2"><B>fact_order</B> (grain: order)</TD></TR>
@@ -147,7 +147,34 @@ digraph gold {
     <TR><TD></TD><TD ALIGN="LEFT">net_amount</TD></TR>
   </TABLE>>];
 
-  noteC [pos="750,-800!", shape=plain, label=<<TABLE BORDER="0" CELLBORDER="0" CELLPADDING="2"><TR><TD><I>Aggregated from fact_order, fact_order_item and fact_branch_day by load_marts (DELETE window + COPY, one transaction per table).<BR/>Metabase reads them as the read-only role analytics_ro; each has an index on order_date.</I></TD></TR></TABLE>>];
+  mart_payment [pos="1860,-640!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="#eaf6ea">
+    <TR><TD COLSPAN="2" BGCOLOR="#6aa84f"><B>mart_payment_day</B></TD></TR>
+    <TR><TD COLSPAN="2"><I>grain: date x payment_method</I></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT">order_date, payment_method</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">total_orders, completed_orders</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">net_amount</TD></TR>
+  </TABLE>>];
+
+  ref_branch [pos="320,-810!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="#e8f1fb">
+    <TR><TD COLSPAN="2" BGCOLOR="#5b9bd5"><B>dim_branch</B> <I>(synced ref)</I></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT">branch_key</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">branch_code, branch_name, city, region</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">outlet_type, size_tier</TD></TR>
+  </TABLE>>];
+
+  ref_menu [pos="880,-810!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="#e8f1fb">
+    <TR><TD COLSPAN="2" BGCOLOR="#5b9bd5"><B>dim_menu_item</B> <I>(synced ref)</I></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT">menu_item_key</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">item_name, category</TD></TR>
+  </TABLE>>];
+
+  ref_promo [pos="1420,-810!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="#e8f1fb">
+    <TR><TD COLSPAN="2" BGCOLOR="#5b9bd5"><B>dim_promo</B> <I>(synced ref)</I></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT">promo_key</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">promo_name, discount_type, discount_value</TD></TR>
+  </TABLE>>];
+
+  noteC [pos="930,-940!", shape=plain, label=<<TABLE BORDER="0" CELLBORDER="0" CELLPADDING="2"><TR><TD><I>6 marts loaded via DELETE window + COPY; 3 reference dimensions synced via TRUNCATE + COPY by load_marts.<BR/>Metabase reads them as the read-only role analytics_ro; each mart has an index on order_date.</I></TD></TR></TABLE>>];
 
   // Panel A
   dim_date:sw -> fact_order:n;

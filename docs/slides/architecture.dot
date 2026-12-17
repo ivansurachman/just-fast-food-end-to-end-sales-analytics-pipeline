@@ -23,16 +23,16 @@ digraph arch {
     subgraph cluster_pg {
       label="PostgreSQL 18.4  (600 MB)   host :${POSTGRES_HOST_PORT:-5432} -> 5432\nservices: postgres, postgres-ro (one-shot)"; style="rounded,filled"; fillcolor="#eaf6ea"; color="#6aa84f";
       meta [label="databases airflow + metabase\n(Airflow metadata, Metabase app DB)", fillcolor="#d3ecd3"];
-      marts [label="database analytics: 5 marts\nsales_day_branch_channel, hourly, item_day,\npromo_day, branch_coverage\nrole analytics_ro: SELECT only", fillcolor="#d3ecd3"];
+      marts [label="databases analytics & analytics_public:\n6 marts (+ payment_day) + 3 ref dims\n(dim_branch, dim_menu_item, dim_promo)\nrole analytics_ro: SELECT only", fillcolor="#d3ecd3"];
     }
 
     subgraph cluster_mb {
       label="Metabase v0.65.3  (1600 MB, -Xmx768m)   :3000\nservices: metabase"; style="rounded,filled"; fillcolor="#f3e8fb"; color="#9b6bc5";
-      dash [label="5 pages, 25 cards\nSales overview, Channel and branch,\nOperations, Menu, Promo", fillcolor="#e3cdf3"];
+      dash [label="9 pages, 75 cards (Year/Month filters)\n5 JFF pages (43 cards)\n4 Olist pages (32 cards)", fillcolor="#e3cdf3"];
     }
   }
 
-  host [label="host (Windows)\njff-gen CLI\ndashboards/setup.py\ntools/gen_env.py, check_secrets.py", style="rounded,dashed", fillcolor="#f5f5f5"];
+  host [label="host (Windows)\njff-gen & run_olist_backfill.py\ndashboards/setup.py & setup_olist.py\ntools/gen_env.py, check_secrets.py", style="rounded,dashed", fillcolor="#f5f5f5"];
 
   host -> raw [label=" CSV, manifest last", style=dashed];
   raw -> sched [label=" ingest_bronze reads"];
