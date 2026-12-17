@@ -14,14 +14,14 @@ was hoped.
 
 ## Architecture (as built)
 
-![As-built architecture](docs/slides/architecture.svg)
+![As-built architecture](docs/slides/architecture.png)
 
 Six long-running containers on one Podman machine, plus three one-shot helpers (`postgres-ro`,
 `seaweedfs-init`, `airflow-init`) and the Metabase setup script that runs from the host:
 
 | Service | Image | Role | Hard limit |
 |---|---|---|---|
-| `postgres` | `postgres:18.4` | Airflow metadata, Metabase app database, `analytics` marts | 600 MB |
+| `postgres` | `postgres:18.4` | Airflow metadata, Metabase app database, `analytics` & `analytics_public` marts + ref dims | 600 MB |
 | `seaweedfs` | `chrislusf/seaweedfs:4.52` | S3 API: raw CSV, bronze Parquet, published silver and gold | 600 MB |
 | `airflow-scheduler` | `jff-airflow:3.3.2` | Scheduler and task execution (LocalExecutor), runs dbt and DuckDB | 1700 MB |
 | `airflow-api-server` | `jff-airflow:3.3.2` | UI and REST API | 600 MB |
@@ -46,9 +46,9 @@ jff-gen  ->  jff-raw (CSV + manifest, manifest last)
              |
         load_marts            window delete + COPY into PostgreSQL, one transaction per table
              |
-        PostgreSQL analytics  five marts, numerators and denominators only
+        PostgreSQL analytics  six marts + three reference dims (dim_branch, dim_menu_item, dim_promo)
              |
-        Metabase              five pages, 25 cards; every ratio computed in card SQL
+        Metabase              nine pages, 75 cards (5 JFF / 43 cards + 4 Olist / 32 cards); Year/Month filters; ratios computed in card SQL
 ```
 
 `publish_parquet` also mirrors silver and gold into `jff-lake/<layer>/<table>/order_date=.../part.parquet`.
@@ -102,6 +102,13 @@ python tools/run_backfill.py --from-date 2026-10-01 --to-date 2026-10-07
 #    after creating it, names each card that errors (and exits non-zero), and ends with a summary line:
 #    "<N> cards checked, <M> returned rows, <K> failed".
 python dashboards/setup.py
+```
+
+Optional: to validate the pipeline and dashboards against the isolated real-world **Olist Brazilian E-Commerce** public dataset (61 days, April–May 2018, stored in separate buckets `jff-public-raw`/`jff-public-lake`, DuckDB file `olist.duckdb`, and PostgreSQL database `analytics_public`), run:
+
+```
+python tools/run_olist_backfill.py --from-date 2018-04-01 --to-date 2018-05-31
+python dashboards/setup_olist.py
 ```
 
 Then open `http://localhost:3000` (Metabase, the admin from `.env`), `http://localhost:8080` (Airflow) and
@@ -198,30 +205,33 @@ which is the point of reading all columns as text.
 
 18 metrics are named in `docs/data-model.md`. **15 are implemented**: all 11 P1 (M1, M2, M3, M4, M6, M7,
 M8, M10, M12, M15, M17) plus four P2 that needed no new gold table (M5 refund rate, M11 peak-hour load,
-M13 item gross margin, M16 promo AOV lift). **25 cards on 5 pages**: every rate has its own card,
-formatted as a percentage (T09), and each share has a bar and a pie (T09b).
+M13 item gross margin, M16 promo AOV lift). After the BI structural redesign and Olist public validation,
+Metabase serves **75 cards across 9 pages** (**5 JFF pages / 43 cards** and **4 Olist pages / 32 cards**),
+each starting with a 4-card KPI scorecard row, interactive global `Year` and `Month` parameters, horizontal
+ranking bars joined against synced reference dimensions (`dim_branch`, `dim_menu_item`, `dim_promo`), and
+`mart_payment_day` payment mix cards.
 
-| Page | Cards | Metrics |
+| Domain & Page | Cards | Highlights |
 |---|---|---|
-| Sales overview | 7 | M1, M2, M3, M4, M5, plus orders by channel and top 10 branches |
-| Channel and branch | 5 | M6 and its share, M7 and its percentage, M8 |
-| Operations | 3 | M10, M11, M17 |
-| Menu | 5 | M12 (quantity, amount, share), M13 and its percentage |
-| Promo | 3 | M15, M16 and the average order value behind it |
+| JFF — Sales overview | 12 | 4 KPIs, `Year`/`Month` filters, `order_date >= 2026-10-01` uniform window, line trend, closed-days refund rate, payment mix |
+| JFF — Channel and branch | 9 | 4 margin KPIs, channel bar + 5-slice donut (no duplicate bar), named top/bottom 10 branch-day mini-bar table |
+| JFF — Operations | 7 | 4 ops KPIs, `Weekday vs Weekend` hourly curve (replacing 7-day spaghetti), 100% SLA reporting coverage goal line |
+| JFF — Menu | 8 | 4 menu KPIs, horizontal Top-10 sales & quantity bars, margin % ranking + consolidated 21-item mini-bar table (`UNKNOWN` excluded from margin) |
+| JFF — Promo | 7 | 4 promo KPIs, discount rate (`NONE` filtered out), diverging `Promo AOV lift` bar (`#48A8C4` / `#EF6C57`) |
+| Olist — 4 pages (`Sales overview` 11, `Seller and channel` 7, `Operations` 7, `Products` 7) | 32 | Reuses the JFF scorecard/filter layout on real public data (Apr–May 2018); replaces high-cardinality product pie with Top-10 categories + Top-25 SKUs |
 
-Screenshots: `docs/slides/img/dashboard-sales-overview.png`, `dashboard-channel-branch.png`,
-`dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png` (retaken 2026-11-30 after
-T09c, full page in one shot at a 1062 px window; rupiah axes and table headings carry Rp, the pies
-show percentages on the slices, all seven promo labels are visible, and the branch-day table shows
-all 20 rows; a half-width table is tight at that width, see T06 section 8.5).
+Screenshots (`Year`/`Month` unfiltered, full-height): `docs/slides/img/dashboard-sales-overview.png`,
+`dashboard-channel-branch.png`, `dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png`,
+`dashboard-olist-seller-channel.png`, and `dashboard-olist-products.png`.
 
 Deferred, with reasons: **M9** needs a rolling 28-day peer median per branch and region/outlet type;
 **M14** is an order-level beverage attach measure that no current gold table carries; **M18** needs
 `fact_dq_daily`, which does not exist.
 
-Every card returns the same rows through the API as its `.sql` file run in `psql` (25 of 25, T09 and
-T09b), and 23 of them filter on the fixed `order_date >= date '2026-10-01'` (`docs/later.md`); the two
-channel and branch totals count every loaded day.
+Every active card returns rows cleanly through the Metabase API across all three tested filter modes
+(`all` + two individual months per domain: `43 of 43` JFF cards and `32 of 32` Olist cards, `0 failed`),
+and all JFF cards consistently apply `order_date >= date '2026-10-01'` alongside optional `Year`/`Month`
+dropdown parameters.
 
 ## Measured resources
 
@@ -270,9 +280,7 @@ Every limitation below has a report behind it.
   (`docs/verification/T04-marts.md`).
 - **A lake partition can outlive its date.** A partition is deleted only when its own date is published
   again; a date that disappears from DuckDB and is never republished keeps its object (T05 section 5).
-- **The dashboard date filter is a fixed date** in 23 of the 25 cards ("Orders by channel" and "Top 10
-  branches by net sales" count every loaded day); a different dataset means editing them or
-  adding a Metabase parameter (`docs/later.md`).
+- **Dashboard window floor & granularity.** All JFF cards consistently filter `order_date >= date '2026-10-01'` and expose interactive `Year` and `Month` filters across all 9 pages (`dashboards/setup.py` & `dashboards/setup_olist.py`); supporting arbitrary custom day ranges requires an optional date-range picker (`docs/later.md`).
 - **Adding a mart to an existing dataset needs one wide `load_marts --lookback-days` run**; the daily window
   only rewrites its own 10 days (T06, the repair of 2026-09-30).
 - **Two stacks cannot run at once.** The hard limits sum to 5600 MB in a 7.6 GiB VM; the clean-room had to
@@ -284,7 +292,7 @@ Every limitation below has a report behind it.
   what that does and does not expose.
 - **CI does not prove the pipeline works end to end.** The GitHub workflow runs lint, types and unit tests;
   the SeaweedFS tests skip themselves there. End-to-end proof is the clean-room, the T04-T06 reports
-  (T07 sections 1 and 5), and the isolated 30-day Olist public dataset run (`docs/verification/T10-public-dataset.md`).
+  (T07 sections 1 and 5), and the isolated 61-day (April–May 2018) Olist public dataset run plus 4-page Metabase dashboard suite (`docs/verification/T10-public-dataset.md`).
 
 ## Tests
 
@@ -325,13 +333,13 @@ Host Python on Ivan's machine is 3.15.1; the containers and CI use 3.12.
 
 ```
 dags/                 the jff_daily DAG
-pipelines/            ingest_bronze, check_bronze, load_marts, publish_parquet, manifest helpers, SQL
+pipelines/            ingest_bronze, check_bronze, load_marts, publish_parquet, manifest helpers, SQL, adapters/ (Olist)
 dbt/                  staging, silver, gold and mart models, seeds, tests, profiles.yml
-dashboards/           setup.py and one SQL file per card, one folder per page
+dashboards/           setup.py, setup_olist.py, and one SQL file per card (sales_overview, ..., olist/)
 generator/            the seeded synthetic data generator (its own venv and constraints)
 infra/                Postgres roles, SeaweedFS entrypoints, Airflow init and install scripts
-tools/                gen_env.py, run_backfill.py, check_secrets.py
-docs/                 design, data model and dictionary, versions, security, demo script, verification
+tools/                gen_env.py, run_backfill.py, run_olist_backfill.py, check_secrets.py
+docs/                 design, ADRs, data model and dictionary, versions, security, demo script, verification
 sample-data/          seven days at --scale 0.02, byte-identical to a Linux run
 compose.yaml          the six services and three one-shot helpers
 Containerfile         the Airflow image (generator venv, dbt venv, DuckDB extensions)

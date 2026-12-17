@@ -1,16 +1,17 @@
 # Data model (Check Point 1)
 
-Status: **as built, updated 28 Nov 2026**. The gold star schema and the five marts in the diagram are the
-tables the pipeline creates; `fact_dq_daily` is drawn greyed out because M18 is deferred and the table
-does not exist. It began as the Mentoring 1 design; the layer details were settled in the Phase 3
-pipeline design.
+Status: **as built, updated 17 Dec 2026**. The gold star schema, the six marts, and the three synced
+reference dimensions in the diagram are the tables the pipeline creates; `fact_dq_daily` is drawn greyed out
+because M18 is deferred and the table does not exist. It began as the Mentoring 1 design; the layer details
+were settled in the Phase 3 pipeline design.
 
 ![Gold star schema and marts](er_diagram.png)
 
-Panel A is the order star, panel B the branch-day fact and the planned DQ fact, panel C the five marts
-PostgreSQL holds for Metabase. Panel B repeats `dim_date` and `dim_branch` only to keep the lines from
-crossing; they are the same tables as in panel A. Source: `er_diagram.dot`, rendered with graphviz
-`neato -n2` (the exact command is in `docs/verification/T08-docs.md`).
+Panel A is the order star, panel B the branch-day fact and the planned DQ fact, panel C the six marts
+(including `mart_payment_day`) and three reference dimensions (`dim_branch`, `dim_menu_item`, `dim_promo`)
+PostgreSQL holds for Metabase (`analytics` and `analytics_public`). Panel B repeats `dim_date` and
+`dim_branch` only to keep the lines from crossing; they are the same tables as in panel A. Source:
+`er_diagram.dot`, rendered with graphviz `neato -n2` (and browser HTML composite for `er_diagram.png`).
 
 ## Layers
 

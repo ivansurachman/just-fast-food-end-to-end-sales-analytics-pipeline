@@ -94,9 +94,9 @@ breaks if it is changed, and how it evolves at higher scale.
 
 ## 5. Single PostgreSQL Instance with Three Databases and Read-Only Role
 
-- **Decision:** One `postgres:18.4` container (600 MB limit) hosts three isolated databases
-  (`airflow`, `metabase`, `analytics`), and Metabase queries `analytics` exclusively through the
-  `analytics_ro` role (`SELECT` only).
+- **Decision:** One `postgres:18.4` container (600 MB limit) hosts isolated databases (`airflow`,
+  `metabase`, `analytics`, plus `analytics_public` for isolated Olist public validation), and Metabase
+  queries both `analytics` and `analytics_public` exclusively through the `analytics_ro` role (`SELECT` only).
 - **Implementation in code:**
   - `compose.yaml:61-110` (`postgres` and one-shot `postgres-ro` service).
   - `infra/postgres/create-analytics-ro.sh:17-35` (grants `CONNECT`, `USAGE`, `SELECT` on existing tables, plus `ALTER DEFAULT PRIVILEGES` for tables created later by `analytics`).
@@ -107,8 +107,10 @@ breaks if it is changed, and how it evolves at higher scale.
 
 - **Decision:** PostgreSQL marts store numerators and denominators (`net_amount`, `cogs_amount`,
   `commission_amount`, `completed_orders`, `total_orders`, `refunded_orders`, `cancelled_orders`)
-  rather than pre-computed ratios, and `load_marts` replaces `[ds - lookback_days, ds]` via
-  `DELETE` + `COPY FROM STDIN` inside one transaction per mart table.
+  rather than pre-computed ratios, and `load_marts` replaces `[ds - lookback_days, ds]` across the six
+  marts (including `mart_payment_day`) via `DELETE` + `COPY FROM STDIN` in one transaction per table,
+  while syncing `dim_branch`, `dim_menu_item`, and `dim_promo` via `TRUNCATE` + `COPY` for human-readable
+  Metabase labels.
 - **Implementation in code:**
   - `pipelines/load_marts.py:48-109,133-141` (`replace_window`).
   - `dbt/models/marts/*.sql` and `dashboards/*/*.sql` (ratios computed as `sum(num)::numeric / nullif(sum(den), 0)`).

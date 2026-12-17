@@ -24,10 +24,15 @@ Open `http://localhost:3000` (Metabase), `http://localhost:8080` (Airflow), `htt
    refunds rewriting the order's own partition. The lookback guard test fails the run if a change ever
    needs more than the 10-day window.
 4. **Marts.** `load_marts` replaces the window in PostgreSQL in one transaction per table. Show the
-   five tables and the read-only role: `select count(*) from mart_sales_day_branch_channel;`.
-5. **Metabase.** Five pages: Sales overview, Channel and branch, Operations, Menu, Promo. Say what each
-   metric answers and that every ratio is computed from numerator and denominator, never averaged from
-   stored ratios.
+   six marts (including `mart_payment_day`), three synced reference dimensions (`dim_branch`, `dim_menu_item`,
+   `dim_promo`), and the read-only role: `select count(*) from mart_sales_day_branch_channel;`.
+5. **Metabase.** Nine pages total (75 cards): five JFF pages (Sales overview, Channel and branch,
+   Operations, Menu, Promo; 43 cards) plus four isolated Olist public validation pages (32 cards), all
+   with KPI scorecards and interactive `Year`/`Month` filters. Say what each metric answers and that every
+   ratio is computed from numerator and denominator, never averaged from stored ratios.
+6. **Public Olist CLI (optional live proof).** Run one incremental public month in isolated `olist.duckdb`
+   and `analytics_public` without touching JFF:
+   `python tools/run_olist_backfill.py --from-date 2018-06-01 --to-date 2018-06-30`.
 6. **Lake mirror.** `http://127.0.0.1:8888/buckets/jff-lake/`: silver and gold Parquet per order date,
    one object per table per day, rewritten in place. Same command over the same window, same objects.
 7. **Recovery.** Delete `jff_duckdb` and re-run the backfill: everything is rebuilt from bronze. That is

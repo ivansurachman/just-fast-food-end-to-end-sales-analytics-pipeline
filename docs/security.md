@@ -116,7 +116,7 @@ four images are **accepted for this demo** on 2026-11-24, for four reasons:
 Windows Defender Firewall is enabled on the Domain, Private and Public profiles, checked 2026-11-24 with
 `Get-NetFirewallProfile`.
 
-Revisit this after **29 November 2026**, with two options to evaluate then:
+Revisit this **before any staging or production deployment**, with two options to evaluate then:
 
 1. move to a newer Airflow patch tag — whether one exists that both fixes these packages and satisfies
    the 14-day rule has **not** been checked yet;
