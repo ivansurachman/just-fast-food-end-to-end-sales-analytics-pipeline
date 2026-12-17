@@ -106,6 +106,57 @@ MARTS: Final = (
         ),
         order_by="order_date, branch_key",
     ),
+    Mart(
+        name="mart_payment_day",
+        columns=(
+            "order_date",
+            "payment_method",
+            "total_orders",
+            "completed_orders",
+            "net_amount",
+        ),
+        order_by="order_date, payment_method",
+    ),
+)
+
+
+@dataclass(frozen=True)
+class Dimension:
+    """One lightweight reference table copied alongside marts for human-readable BI labels."""
+
+    name: str
+    columns: tuple[str, ...]
+    order_by: str
+
+    @property
+    def copy_sql(self) -> str:
+        return f"copy {self.name} ({', '.join(self.columns)}) from stdin"
+
+
+DIMENSIONS: Final = (
+    Dimension(
+        name="dim_branch",
+        columns=(
+            "branch_key",
+            "branch_code",
+            "branch_name",
+            "city",
+            "region",
+            "outlet_type",
+            "size_tier",
+        ),
+        order_by="branch_key",
+    ),
+    Dimension(
+        name="dim_menu_item",
+        columns=("menu_item_key", "item_name", "category"),
+        order_by="menu_item_key",
+    ),
+    Dimension(
+        name="dim_promo",
+        columns=("promo_key", "promo_name", "discount_type", "discount_value"),
+        order_by="promo_key",
+    ),
 )
 
 
@@ -141,6 +192,33 @@ def replace_window(mart: Mart, rows: list[tuple[object, ...]], start: date, end:
     return len(rows)
 
 
+def read_dimension(duckdb_path: str, dim: Dimension) -> list[tuple[object, ...]] | None:
+    """Rows of one dimension table, or None if the DuckDB database does not carry it."""
+    con = duckdb.connect(duckdb_path, read_only=True)
+    try:
+        exists = con.execute(
+            "select 1 from information_schema.tables where table_name = ?", [dim.name]
+        ).fetchone()
+        if not exists:
+            return None
+        return con.execute(
+            f"select {', '.join(dim.columns)} from {dim.name} order by {dim.order_by}"
+        ).fetchall()
+    finally:
+        con.close()
+
+
+def replace_dimension(dim: Dimension, rows: list[tuple[object, ...]]) -> int:
+    """Truncate and reload one reference dimension inside a single PostgreSQL transaction."""
+    with psycopg.connect("") as connection, connection.cursor() as cursor:
+        cursor.execute(SQL_FILE.read_text(encoding="utf-8"))
+        cursor.execute(f"truncate table {dim.name}")
+        with cursor.copy(dim.copy_sql) as copy:
+            for row in rows:
+                copy.write_row(row)
+    return len(rows)
+
+
 def load_marts(
     ds: str,
     *,
@@ -160,6 +238,11 @@ def load_marts(
             )
         written[mart.name] = replace_window(mart, rows, start, end)
         LOG.info("%s: %s rows for %s .. %s", mart.name, written[mart.name], start, end)
+    for dim in DIMENSIONS:
+        dim_rows = read_dimension(duckdb_path, dim)
+        if dim_rows is not None:
+            count = replace_dimension(dim, dim_rows)
+            LOG.info("%s: %s reference rows synced", dim.name, count)
     return written
 
 

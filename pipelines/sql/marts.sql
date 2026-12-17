@@ -57,6 +57,39 @@ create table if not exists mart_branch_coverage (
     primary key (order_date, branch_key)
 );
 
+create table if not exists mart_payment_day (
+    order_date date not null,
+    payment_method text not null,
+    total_orders bigint not null,
+    completed_orders bigint not null,
+    net_amount bigint not null,
+    primary key (order_date, payment_method)
+);
+
+-- Lightweight human-readable reference dimensions synced alongside marts for BI labels.
+create table if not exists dim_branch (
+    branch_key integer primary key,
+    branch_code text not null,
+    branch_name text not null,
+    city text not null,
+    region text not null,
+    outlet_type text not null,
+    size_tier text not null
+);
+
+create table if not exists dim_menu_item (
+    menu_item_key text primary key,
+    item_name text not null,
+    category text not null
+);
+
+create table if not exists dim_promo (
+    promo_key text primary key,
+    promo_name text not null,
+    discount_type text not null,
+    discount_value integer not null
+);
+
 -- Every dashboard query filters or groups by day.
 create index if not exists mart_sales_day_branch_channel_order_date_idx
     on mart_sales_day_branch_channel (order_date);
@@ -65,3 +98,5 @@ create index if not exists mart_item_day_order_date_idx on mart_item_day (order_
 create index if not exists mart_promo_day_order_date_idx on mart_promo_day (order_date);
 create index if not exists mart_branch_coverage_order_date_idx
     on mart_branch_coverage (order_date);
+create index if not exists mart_payment_day_order_date_idx
+    on mart_payment_day (order_date);

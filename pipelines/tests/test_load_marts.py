@@ -17,6 +17,7 @@ COLUMN_TYPES = {
     "menu_item_key": "VARCHAR",
     "promo_key": "VARCHAR",
     "channel_key": "VARCHAR",
+    "payment_method": "VARCHAR",
     "is_expected": "BOOLEAN",
 }
 
@@ -107,6 +108,7 @@ def test_every_mart_starts_its_columns_with_the_order_date() -> None:
         "mart_item_day",
         "mart_promo_day",
         "mart_branch_coverage",
+        "mart_payment_day",
     ]
     for mart in load_marts.MARTS:
         assert mart.columns[0] == "order_date", mart.name
@@ -160,3 +162,29 @@ def test_only_rows_inside_the_window_are_copied(
     assert written["mart_hourly"] == 0
     assert inside in fake_connection.cursor_obj.copied
     assert outside not in fake_connection.cursor_obj.copied
+
+
+def test_dimensions_sync_when_present_in_duckdb(
+    tmp_path: Path, fake_connection: FakeConnection
+) -> None:
+    path = create_marts(tmp_path / "jff.duckdb")
+    con = duckdb.connect(path)
+    con.execute(
+        "create table dim_branch (branch_key integer, branch_code varchar, branch_name varchar, "
+        "city varchar, region varchar, outlet_type varchar, size_tier varchar)"
+    )
+    con.execute(
+        "insert into dim_branch values "
+        "(1, 'B001', 'JFF Menteng', 'Jakarta', 'Jawa', 'restaurant', 'large')"
+    )
+    con.close()
+
+    load_marts.load_marts("2026-10-09", duckdb_path=path)
+
+    truncates = [
+        sql for sql, _ in fake_connection.cursor_obj.executed if sql.startswith("truncate table ")
+    ]
+    assert truncates == ["truncate table dim_branch"]
+    assert (1, "B001", "JFF Menteng", "Jakarta", "Jawa", "restaurant", "large") in (
+        fake_connection.cursor_obj.copied
+    )
