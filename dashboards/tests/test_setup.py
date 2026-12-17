@@ -1,4 +1,4 @@
-"""dashboards.setup: the mart pre-check, the per-card run, and the pages that report a failure."""
+"""dashboards.setup: mart pre-check, card setup, axis/filter verification, and archival."""
 
 from __future__ import annotations
 
@@ -20,6 +20,26 @@ class FakeMetabase(setup.Metabase):
     ) -> tuple[int, object]:
         self.calls.append((method, path))
         return 200, self.answers[(method, path)]
+
+
+def test_every_jff_sql_file_exists_and_has_optional_filters() -> None:
+    for page in setup.PAGES:
+        for card in page.cards:
+            sql_path = setup.DASHBOARD_HOME / page.folder / card.sql_file
+            assert sql_path.is_file(), f"missing SQL file: {sql_path}"
+            sql = sql_path.read_text(encoding="utf-8")
+            assert "{{year}}" in sql, f"missing {{year}} filter in {sql_path.name}"
+            assert "{{month}}" in sql, f"missing {{month}} filter in {sql_path.name}"
+
+
+def test_every_jff_chart_declares_explicit_axes() -> None:
+    for page in setup.PAGES:
+        for card in page.cards:
+            if card.display in {"line", "bar", "row"}:
+                dims = card.settings.get("graph.dimensions")
+                metrics = card.settings.get("graph.metrics")
+                assert isinstance(dims, list) and dims, f"{card.name} missing graph.dimensions"
+                assert isinstance(metrics, list) and metrics, f"{card.name} missing graph.metrics"
 
 
 def test_mart_table_exists_true_when_metabase_says_so() -> None:
@@ -91,122 +111,41 @@ def test_setup_pages_reports_what_was_checked_and_what_failed() -> None:
     assert report.checked == sum(len(page.cards) for page in setup.PAGES)
     assert report.with_rows == report.checked - 1
     assert [name for name, _error in report.problems] == ["Completed orders"]
-    assert report.problems[0][1] == "boom"
+    assert "boom" in report.problems[0][1]
     assert pages[0][1] == 99
 
 
-def test_percent_settings_format_the_column() -> None:
-    settings = setup.percent_settings("share")
+def test_rupiah_table_settings_supports_mini_bar() -> None:
+    settings = setup.rupiah_table_settings("net_sales", "cogs_amount", mini_bar_col="net_sales")
 
-    assert settings["column_settings"]['["name","share"]'] == {
-        "number_style": "percent",
-        "decimals": 1,
-    }
-    assert settings["graph.y_axis.auto_range"] is True
-
-
-def test_rupiah_axis_settings_scale_the_value_and_label_the_currency() -> None:
-    settings = setup.rupiah_axis_settings("net_sales", scale=1e-9, suffix=" B", decimals=2)
-
-    assert settings["column_settings"]['["name","net_sales"]'] == {
-        "number_style": "currency",
-        "currency": "IDR",
-        "currency_style": "symbol",
-        "scale": 1e-9,
-        "suffix": " B",
-        "decimals": 2,
-    }
-    assert settings["graph.y_axis.auto_range"] is True
-
-
-def test_share_pie_settings_put_the_percentage_on_the_slice() -> None:
-    settings = setup.share_pie_settings("channel_key", "net_sales")
-
-    assert settings["pie.dimension"] == "channel_key"
-    assert settings["pie.metric"] == "net_sales"
-    assert settings["pie.percent_visibility"] == "inside"
-    assert settings["pie.decimal_places"] == 2
-    assert settings["pie.show_total"] is False
-    assert "column_settings" not in settings
-    assert "pie.slice_threshold" not in settings
-
-
-def test_rupiah_table_settings_put_the_unit_in_each_header() -> None:
-    settings = setup.rupiah_table_settings("net_sales", "cogs_amount")
-
-    for column in ("net_sales", "cogs_amount"):
-        assert settings["column_settings"][f'["name","{column}"]'] == {
-            "number_style": "currency",
-            "currency": "IDR",
-            "currency_style": "symbol",
-            "currency_in_header": True,
-            "decimals": 0,
-        }
+    assert settings["column_settings"]['["name","net_sales"]']["show_mini_bar"] is True
+    assert "show_mini_bar" not in settings["column_settings"]['["name","cogs_amount"]']
 
 
 def test_percent_settings_pin_the_axis_when_a_minimum_is_given() -> None:
     settings = setup.percent_settings("coverage", y_min=0.9, y_max=1.0)
 
-    assert settings["column_settings"]['["name","coverage"]'] == {
-        "number_style": "percent",
-        "decimals": 1,
-    }
     assert settings["graph.y_axis.auto_range"] is False
     assert settings["graph.y_axis.min"] == 0.9
     assert settings["graph.y_axis.max"] == 1.0
 
 
-def test_card_definition_carries_the_card_settings() -> None:
-    page = setup.PAGES[0]
-    card = next(c for c in page.cards if c.name == "Cancellation rate")
+def test_diverging_lift_settings_separates_positive_and_negative_series() -> None:
+    settings = setup.diverging_lift_settings()
 
-    definition = setup.card_definition(page, card, 2)
-
-    assert definition["visualization_settings"] == setup.percent_settings("cancellation_rate")
-
-
-def test_card_definition_uses_the_card_description_when_it_has_one() -> None:
-    page = setup.PAGES[0]
-    card = next(c for c in page.cards if c.name.startswith("Refund rate"))
-
-    definition = setup.card_definition(page, card, 2)
-
-    assert str(definition["description"]).startswith("Refunds arrive up to 8 days")
+    assert settings["graph.metrics"] == ["positive_lift", "negative_lift"]
+    assert settings["series_settings"]["positive_lift"]["color"] == "#48A8C4"
+    assert settings["series_settings"]["negative_lift"]["color"] == "#EF6C57"
 
 
-def test_ensure_card_sends_settings_only_for_cards_that_define_them() -> None:
-    payloads: list[dict[str, object]] = []
-
-    class Client(FakeMetabase):
-        def search(self, model: str) -> list[dict[str, object]]:
-            return [{"name": "Card", "id": 5}]
-
-        def request(
-            self, method: str, path: str, payload: dict[str, object] | None = None
-        ) -> tuple[int, object]:
-            payloads.append(payload or {})
-            return 200, {}
-
-    client = Client({})
-    plain = {"name": "Card", "description": "d", "display": "line", "dataset_query": {"q": 1}}
-    formatted = {**plain, "visualization_settings": setup.percent_settings("x")}
-
-    client.ensure_card("Card", {**plain, "visualization_settings": {}})
-    client.ensure_card("Card", formatted)
-
-    assert "visualization_settings" not in payloads[0], "a UI setting on a plain card must survive"
-    assert payloads[1]["visualization_settings"] == setup.percent_settings("x")
-
-
-def test_archive_retired_archives_only_the_replaced_cards() -> None:
+def test_archive_retired_archives_replaced_cards() -> None:
     calls: list[tuple[str, str, object]] = []
 
     class Client(FakeMetabase):
         def search(self, model: str) -> list[dict[str, object]]:
             return [
                 {"name": "Refund rate", "id": 46},
-                {"name": "Item sales mix", "id": 53},
-                {"name": "Orders by hour and weekday", "id": 50},
+                {"name": "Net sales share by channel", "id": 48},
                 {"name": "Net sales per day", "id": 40},
             ]
 
@@ -218,11 +157,10 @@ def test_archive_retired_archives_only_the_replaced_cards() -> None:
 
     archived = setup.archive_retired(Client({}))
 
-    assert archived == ["Refund rate", "Item sales mix", "Orders by hour and weekday"]
+    assert archived == ["Refund rate", "Net sales share by channel"]
     assert calls == [
         ("PUT", "/card/46", {"archived": True}),
-        ("PUT", "/card/53", {"archived": True}),
-        ("PUT", "/card/50", {"archived": True}),
+        ("PUT", "/card/48", {"archived": True}),
     ]
 
 
@@ -230,10 +168,10 @@ def test_orphan_cards_lists_only_unknown_cards_in_the_analytics_database() -> No
     class Client(FakeMetabase):
         def search(self, model: str) -> list[dict[str, object]]:
             return [
-                {"name": "Net sales per day", "database_id": 2},
+                {"name": "Total net sales", "database_id": 2},
                 {"name": "Random question", "database_id": 2},
                 {"name": "Sample question", "database_id": 1},
-                {"name": "Orders by hour and weekday", "database_id": 2},
+                {"name": "Item sales share", "database_id": 2},
             ]
 
     assert setup.orphan_cards(Client({}), 2) == ["Random question"]

@@ -1,25 +1,11 @@
-"""Set up the Metabase pages through its REST API: admin account, connection, cards, dashboards.
-
-Idempotent and *updating*: on a database that is already set up it logs in, reuses the connection,
-**replaces the SQL of every question** with the files next to this script and rewrites each page's
-cards, so changing a `.sql` file and re-running this script is enough.
-
-Two checks keep a half-built pipeline from looking finished: before creating anything it asks
-Metabase whether the sales mart exists, and stops with "run the backfill first" when it does not;
-after each card is created or updated it runs that card's query, names every card that returns an
-error and exits non-zero at the end.
-
-Cards that show a rate are separate from the cards that show counts or rupiah, and their
-`visualization_settings` (percent, one decimal, automatic y axis) are owned by this script, like the
-SQL; rupiah charts get compact axis units from the same mechanism. Cards listed in `RETIRED` are
-archived on every run, so a replaced card leaves no orphan, and the summary counts the cards in the
-analytics database that neither a page nor `RETIRED` explains.
+"""Set up the 5 redesigned JFF Metabase pages with KPI scorecards, Row charts, and time filters.
 
     python dashboards/setup.py            # from the repo root, with the stack up
     python dashboards/setup.py --dry-run  # print what it would do
 
-Only the standard library is used. Credentials come from the environment or from `.env`; nothing is
-written into this file.
+Idempotent and *updating*: replaces the SQL, visualization settings, and layout of every card,
+connects global Year and Month dashboard filters across all 5 pages, archives replaced cards in
+`RETIRED`, and verifies every card both unfiltered and filtered (2026-10 and 2026-11).
 """
 
 from __future__ import annotations
@@ -42,11 +28,35 @@ BASE_URL: Final = "http://localhost:3000"
 DASHBOARD_HOME: Final = Path(__file__).parent
 DATABASE_NAME: Final = "JFF analytics"
 MART_TABLE: Final = "mart_sales_day_branch_channel"
+YEAR_PARAM_ID: Final = "jff_year"
+MONTH_PARAM_ID: Final = "jff_month"
+
+TEMPLATE_TAGS: Final[dict[str, Any]] = {
+    "year": {
+        "id": "tag-year",
+        "name": "year",
+        "display-name": "Year",
+        "type": "number",
+        "required": False,
+    },
+    "month": {
+        "id": "tag-month",
+        "name": "month",
+        "display-name": "Month",
+        "type": "number",
+        "required": False,
+    },
+}
+
+JFF_PARAMETERS: Final[list[dict[str, str]]] = [
+    {"id": YEAR_PARAM_ID, "name": "Year", "slug": "year", "type": "number/="},
+    {"id": MONTH_PARAM_ID, "name": "Month", "slug": "month", "type": "number/="},
+]
 
 
 @dataclass(frozen=True)
 class CardSpec:
-    """One question: its name, its SQL file under the page folder, and where it sits on the page."""
+    """One question: its name, its SQL file under the page folder, and its 24-col grid position."""
 
     name: str
     sql_file: str
@@ -61,7 +71,7 @@ class CardSpec:
 
 @dataclass(frozen=True)
 class PageSpec:
-    """One dashboard page and its cards."""
+    """One Metabase dashboard and the cards that live on it."""
 
     name: str
     folder: str
@@ -69,21 +79,29 @@ class PageSpec:
     cards: tuple[CardSpec, ...]
 
 
+def xy_settings(
+    dimensions: list[str],
+    metrics: list[str],
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Explicit X (dimensions) and Y (metrics) settings so Metabase never prompts for axes."""
+    return {
+        "graph.dimensions": dimensions,
+        "graph.metrics": metrics,
+        **(extra or {}),
+    }
+
+
 def percent_settings(
     column: str, *, y_min: float | None = None, y_max: float | None = None
 ) -> dict[str, Any]:
-    """Metabase settings for a ratio card: percent with one decimal and an automatic y axis.
-
-    The SQL returns a fraction (0.034), which is what Metabase's percent style expects, and the
-    axis is automatic so a rate that moves between 2% and 3% stays readable instead of flat near
-    zero. A caller that passes `y_min` pins the axis instead (coverage starts at 90% so a single
-    missing branch-day is visible rather than a line at the top of a 0-100% band).
-    """
+    """Metabase settings for a fraction column shown as a percentage with one decimal."""
     settings: dict[str, Any] = {
-        "column_settings": {f'["name","{column}"]': {"number_style": "percent", "decimals": 1}},
-        "graph.y_axis.auto_range": True,
+        "column_settings": {f'["name","{column}"]': {"number_style": "percent", "decimals": 1}}
     }
-    if y_min is not None:
+    if y_min is None:
+        settings["graph.y_axis.auto_range"] = True
+    else:
         settings["graph.y_axis.auto_range"] = False
         settings["graph.y_axis.min"] = y_min
         if y_max is not None:
@@ -94,15 +112,7 @@ def percent_settings(
 def rupiah_axis_settings(
     column: str, *, scale: float, suffix: str, decimals: int
 ) -> dict[str, Any]:
-    """Metabase settings for a rupiah axis in a short unit, labelled as rupiah.
-
-    Metabase v0.65 has no compact number style on a column: `number_style: "compact"` is ignored by
-    the axis formatter (it falls back to the full number, verified in the browser on 2026-11-29).
-    Multiplying by `scale`, appending `suffix` and marking the value as currency is the supported
-    route: 650,000,000 with `scale=1e-9, suffix=" B"` reads "Rp 0.65 B", and the axis ticks carry
-    the same unit. Only charts take the scale; a table keeps the whole rupiah (see
-    `rupiah_table_settings`), which is what a reader copies out of it.
-    """
+    """Metabase settings for a scaled rupiah chart axis (e.g. `Rp 0.80 B`, `Rp 67.5 k`)."""
     return {
         "column_settings": {
             f'["name","{column}"]': {
@@ -118,34 +128,50 @@ def rupiah_axis_settings(
     }
 
 
-def rupiah_table_settings(*columns: str) -> dict[str, Any]:
-    """Metabase settings for rupiah columns of a table: the unit in the header, plain numbers below.
-
-    Every cell carries a whole rupiah amount; repeating "Rp" in each one crowds a half-width table.
-    `currency_in_header` puts the unit once, in the column heading, and leaves the cells as the
-    numbers a reader copies.
-    """
+def currency_scalar_settings(
+    column: str, *, currency: str = "IDR", decimals: int = 0
+) -> dict[str, Any]:
+    """Metabase settings for a currency KPI scorecard (`Number`)."""
     return {
         "column_settings": {
             f'["name","{column}"]': {
                 "number_style": "currency",
-                "currency": "IDR",
+                "currency": currency,
                 "currency_style": "symbol",
-                "currency_in_header": True,
-                "decimals": 0,
+                "decimals": decimals,
             }
-            for column in columns
         }
     }
 
 
-def share_pie_settings(dimension: str, metric: str) -> dict[str, Any]:
-    """Metabase settings for a share as a pie, with the percentage on every slice.
+def percent_scalar_settings(column: str, *, decimals: int = 1) -> dict[str, Any]:
+    """Metabase settings for a percentage KPI scorecard (`Number`)."""
+    return {
+        "column_settings": {
+            f'["name","{column}"]': {"number_style": "percent", "decimals": decimals}
+        }
+    }
 
-    The metric is a raw amount, not the fraction: v0.65.3 computes each slice's percentage from the
-    metric and renders it inside the slice, while a fraction metric leaves those inside labels blank
-    (verified in the browser on 2026-11-30). The pie size carries the share either way.
-    """
+
+def rupiah_table_settings(*columns: str, mini_bar_col: str | None = None) -> dict[str, Any]:
+    """Metabase settings for rupiah table columns, with optional native mini-bar on one column."""
+    col_settings: dict[str, Any] = {}
+    for column in columns:
+        cfg: dict[str, Any] = {
+            "number_style": "currency",
+            "currency": "IDR",
+            "currency_style": "symbol",
+            "currency_in_header": True,
+            "decimals": 0,
+        }
+        if mini_bar_col == column:
+            cfg["show_mini_bar"] = True
+        col_settings[f'["name","{column}"]'] = cfg
+    return {"column_settings": col_settings}
+
+
+def share_pie_settings(dimension: str, metric: str) -> dict[str, Any]:
+    """Metabase settings for a pie chart showing percentages inside each slice."""
     return {
         "pie.dimension": dimension,
         "pie.metric": metric,
@@ -156,246 +182,447 @@ def share_pie_settings(dimension: str, metric: str) -> dict[str, Any]:
     }
 
 
-# Cards this script created before and replaced: T09 split the mixed rate cards, T09b renamed the
-# hourly card to say that it plots an average. They are archived so no orphan stays.
+def diverging_lift_settings() -> dict[str, Any]:
+    """Diverging color and percent settings for positive vs negative AOV lift series."""
+    return {
+        **xy_settings(
+            ["promo_name"],
+            ["positive_lift", "negative_lift"],
+            {"graph.y_axis.auto_range": True},
+        ),
+        "series_settings": {
+            "positive_lift": {"color": "#48A8C4", "title": "Positive Lift"},
+            "negative_lift": {"color": "#EF6C57", "title": "Negative Lift"},
+        },
+        "column_settings": {
+            '["name","positive_lift"]': {"number_style": "percent", "decimals": 1},
+            '["name","negative_lift"]': {"number_style": "percent", "decimals": 1},
+        },
+    }
+
+
 RETIRED: Final = (
     "Refund rate",
     "Item sales mix",
     "Orders by hour and weekday",
+    "Net sales share by channel",
+    "Average orders by hour and weekday",
+    "Branch reporting coverage",
+    "Item quantity sold",
+    "Item sales amount",
+    "Item sales share",
+    "Item sales share (pie)",
 )
 
 PAGES: Final = (
     PageSpec(
         name="Sales overview",
         folder="sales_overview",
-        description="Net sales, orders, order value, cancellation and refund rates, channels.",
+        description=(
+            "KPI scorecards, daily net sales, orders, AOV, rates, channels, and payment mix."
+        ),
         cards=(
+            CardSpec(
+                "Total net sales",
+                "kpi_net_sales.sql",
+                "scalar",
+                0,
+                0,
+                size_x=6,
+                size_y=4,
+                settings=currency_scalar_settings("total_net_sales"),
+            ),
+            CardSpec("Total completed orders", "kpi_completed_orders.sql", "scalar", 0, 6, 6, 4),
+            CardSpec(
+                "Overall AOV",
+                "kpi_aov.sql",
+                "scalar",
+                0,
+                12,
+                size_x=6,
+                size_y=4,
+                settings=currency_scalar_settings("overall_aov"),
+            ),
+            CardSpec(
+                "Refund rate (closed days)",
+                "kpi_refund_rate.sql",
+                "scalar",
+                0,
+                18,
+                size_x=6,
+                size_y=4,
+                settings=percent_scalar_settings("overall_refund_rate", decimals=2),
+            ),
             CardSpec(
                 "Net sales per day",
                 "net_sales_per_day.sql",
                 "line",
+                4,
                 0,
-                0,
-                24,
-                settings=rupiah_axis_settings("net_sales", scale=1e-9, suffix=" B", decimals=2),
+                size_x=16,
+                size_y=6,
+                settings=xy_settings(
+                    ["order_date"],
+                    ["net_sales"],
+                    rupiah_axis_settings("net_sales", scale=1e-9, suffix=" B", decimals=2),
+                ),
             ),
-            CardSpec("Completed orders", "completed_orders.sql", "bar", 6, 0),
+            CardSpec(
+                "Orders by channel",
+                "orders_by_channel.sql",
+                "row",
+                4,
+                16,
+                size_x=8,
+                size_y=6,
+                settings=xy_settings(
+                    ["channel_key"], ["orders"], {"graph.y_axis.auto_range": True}
+                ),
+            ),
+            CardSpec(
+                "Completed orders",
+                "completed_orders.sql",
+                "line",
+                10,
+                0,
+                size_x=12,
+                size_y=6,
+                settings=xy_settings(
+                    ["order_date"], ["completed_orders"], {"graph.y_axis.auto_range": True}
+                ),
+            ),
             CardSpec(
                 "Average order value",
                 "average_order_value.sql",
                 "line",
-                6,
+                10,
                 12,
-                settings=rupiah_axis_settings(
-                    "average_order_value", scale=1e-3, suffix=" k", decimals=1
+                size_x=12,
+                size_y=6,
+                settings=xy_settings(
+                    ["order_date"],
+                    ["average_order_value"],
+                    rupiah_axis_settings(
+                        "average_order_value", scale=1e-3, suffix=" k", decimals=1
+                    ),
                 ),
                 description=(
-                    "The step on 15 Oct is the birthday promotion (25% off, 2026-10-01 to "
-                    "2026-10-14) ending: discount per order fell from about Rp 5.3k to Rp 1.4k "
-                    "while gross per order stayed flat."
+                    "The step on 15 Oct is PRM-06 (25% off, 1–14 Oct) ending: discount per order "
+                    "fell from ~Rp 5.3k to Rp 1.4k while gross per order stayed flat."
                 ),
             ),
             CardSpec(
                 "Cancellation rate",
                 "cancellation_rate.sql",
                 "line",
-                12,
+                16,
                 0,
-                settings=percent_settings("cancellation_rate"),
+                size_x=12,
+                size_y=6,
+                settings=xy_settings(
+                    ["order_date"],
+                    ["cancellation_rate"],
+                    percent_settings("cancellation_rate"),
+                ),
             ),
             CardSpec(
                 "Refund rate (closed days only)",
                 "refund_rate.sql",
                 "line",
+                16,
                 12,
-                12,
-                settings=percent_settings("refund_rate"),
+                size_x=12,
+                size_y=6,
+                settings=xy_settings(
+                    ["order_date"], ["refund_rate"], percent_settings("refund_rate")
+                ),
                 description=(
-                    "Refunds arrive up to 8 days after the order, so the newest 9 days are left "
-                    "out."
+                    "Refunds arrive up to 8 days after the order, so newest 9 days are excluded."
                 ),
             ),
-            CardSpec("Orders by channel", "orders_by_channel.sql", "bar", 18, 0),
             CardSpec(
                 "Top 10 branches by net sales",
                 "top_branches_by_net_sales.sql",
                 "table",
-                18,
-                12,
-                size_y=11,
-                settings=rupiah_table_settings("net_sales"),
+                22,
+                0,
+                size_x=14,
+                size_y=9,
+                settings=rupiah_table_settings("net_sales", mini_bar_col="net_sales"),
+            ),
+            CardSpec(
+                "Net sales by payment method",
+                "net_sales_by_payment_method.sql",
+                "row",
+                22,
+                14,
+                size_x=10,
+                size_y=9,
+                settings=xy_settings(
+                    ["payment_method"],
+                    ["net_sales"],
+                    rupiah_axis_settings("net_sales", scale=1e-9, suffix=" B", decimals=2),
+                ),
             ),
         ),
     ),
     PageSpec(
         name="Channel and branch",
         folder="channel_branch",
-        description="Net sales mix, contribution margin and net sales per branch-day.",
+        description=(
+            "Channel mix, contribution margin, and net sales per branch-day with branch names."
+        ),
         cards=(
+            CardSpec(
+                "Channel net sales",
+                "kpi_channel_net_sales.sql",
+                "scalar",
+                0,
+                0,
+                size_x=6,
+                size_y=4,
+                settings=currency_scalar_settings("channel_net_sales"),
+            ),
+            CardSpec(
+                "Total contribution margin",
+                "kpi_contribution_margin.sql",
+                "scalar",
+                0,
+                6,
+                size_x=6,
+                size_y=4,
+                settings=currency_scalar_settings("total_contribution_margin"),
+            ),
+            CardSpec(
+                "Weighted margin %",
+                "kpi_weighted_margin_pct.sql",
+                "scalar",
+                0,
+                12,
+                size_x=6,
+                size_y=4,
+                settings=percent_scalar_settings("weighted_margin_pct"),
+            ),
+            CardSpec("Active branches", "kpi_active_branches.sql", "scalar", 0, 18, 6, 4),
             CardSpec(
                 "Net sales by channel",
                 "net_sales_by_channel.sql",
-                "bar",
+                "row",
+                4,
                 0,
-                0,
-                settings=rupiah_axis_settings("net_sales", scale=1e-9, suffix=" B", decimals=2),
+                size_x=12,
+                size_y=8,
+                settings=xy_settings(
+                    ["channel_key"],
+                    ["net_sales"],
+                    rupiah_axis_settings("net_sales", scale=1e-9, suffix=" B", decimals=2),
+                ),
             ),
-            CardSpec(
-                "Net sales share by channel",
-                "net_sales_share_by_channel.sql",
-                "bar",
-                0,
-                12,
-                settings=percent_settings("share"),
-            ),
-            # The bar and the pie share net_sales_by_channel.sql on purpose: the pie is sized by the
-            # same net_sales, so the two views cannot drift. Metabase keys cards by name, not file.
             CardSpec(
                 "Net sales share by channel (pie)",
                 "net_sales_by_channel.sql",
                 "pie",
-                6,
-                0,
-                24,
-                size_y=10,
+                4,
+                12,
+                size_x=12,
+                size_y=8,
                 settings=share_pie_settings("channel_key", "net_sales"),
-                description=(
-                    "The same net sales as the bar, as a pie; each slice shows its percentage."
-                ),
             ),
             CardSpec(
                 "Channel contribution margin %",
                 "channel_contribution_margin_pct.sql",
-                "bar",
-                16,
+                "row",
+                12,
                 0,
-                24,
-                settings=percent_settings("contribution_margin_pct"),
+                size_x=8,
+                size_y=7,
+                settings=xy_settings(
+                    ["channel_key"],
+                    ["contribution_margin_pct"],
+                    percent_settings("contribution_margin_pct"),
+                ),
             ),
             CardSpec(
                 "Channel contribution margin",
                 "channel_contribution_margin.sql",
                 "table",
-                22,
-                0,
-                24,
+                12,
+                8,
+                size_x=16,
                 size_y=7,
                 settings=rupiah_table_settings(
-                    "net_sales", "cogs_amount", "commission_amount", "contribution_margin"
+                    "net_sales",
+                    "cogs_amount",
+                    "commission_amount",
+                    "contribution_margin",
                 ),
             ),
             CardSpec(
                 "Net sales per branch-day",
                 "net_sales_per_branch_day.sql",
                 "table",
-                29,
+                19,
                 0,
-                24,
-                size_y=19,
-                settings=rupiah_table_settings("net_sales_per_branch_day"),
-                description=(
-                    "Net sales per expected branch-day, the ten highest and ten lowest branches, "
-                    "in whole rupiah."
+                size_x=24,
+                size_y=12,
+                settings=rupiah_table_settings(
+                    "net_sales_per_branch_day", mini_bar_col="net_sales_per_branch_day"
                 ),
+                description="Top 10 and bottom 10 branches by net sales per expected day.",
             ),
         ),
     ),
     PageSpec(
         name="Operations",
         folder="operations",
-        description="Order volume by hour and weekday, peak-hour load, branch reporting coverage.",
+        description=(
+            "Weekday vs Weekend hourly pattern, peak-hour seller/branch load, and coverage SLA."
+        ),
         cards=(
+            CardSpec("Operations total orders", "kpi_total_orders.sql", "scalar", 0, 0, 6, 4),
+            CardSpec("Peak hour orders (avg)", "kpi_peak_hour_avg.sql", "scalar", 0, 6, 6, 4),
             CardSpec(
-                "Average orders by hour and weekday",
-                "orders_by_hour.sql",
-                "line",
+                "Overall reporting coverage",
+                "kpi_overall_coverage.sql",
+                "scalar",
                 0,
-                0,
-                24,
-                settings={
-                    "graph.dimensions": ["hour_local", "weekday"],
-                    "graph.metrics": ["average_orders"],
-                },
-                description=(
-                    "Total orders divided by the number of dates of that weekday in the window "
-                    "(7, or 6 for Wednesday), so the weekdays share one scale."
-                ),
+                12,
+                size_x=6,
+                size_y=4,
+                settings=percent_scalar_settings("overall_coverage", decimals=2),
             ),
-            CardSpec("Peak-hour load per branch", "peak_hour_load.sql", "table", 6, 0, size_y=11),
+            CardSpec("Active branches (ops)", "kpi_active_branches_ops.sql", "scalar", 0, 18, 6, 4),
             CardSpec(
-                "Branch reporting coverage",
+                "Average orders by hour (Weekday vs Weekend)",
+                "orders_by_hour_daytype.sql",
+                "line",
+                4,
+                0,
+                size_x=24,
+                size_y=7,
+                settings=xy_settings(["hour_local", "day_type"], ["average_orders"]),
+                description="Compares Weekday vs Weekend hourly averages normalized by day count.",
+            ),
+            CardSpec(
+                "Peak-hour load per branch",
+                "peak_hour_load.sql",
+                "table",
+                11,
+                0,
+                size_x=13,
+                size_y=9,
+                settings={"column_settings": {'["name","p95_hourly"]': {"show_mini_bar": True}}},
+            ),
+            CardSpec(
+                "Branch reporting coverage (90%–100%)",
                 "branch_reporting_coverage.sql",
                 "line",
-                6,
-                12,
-                settings=percent_settings("coverage", y_min=0.9, y_max=1.0),
-                description=(
-                    "The y axis starts at 90%: one missing branch-day out of 120 is a gap of less "
-                    "than one point."
-                ),
+                11,
+                13,
+                size_x=11,
+                size_y=9,
+                settings={
+                    **xy_settings(
+                        ["order_date"],
+                        ["coverage"],
+                        percent_settings("coverage", y_min=0.9, y_max=1.0),
+                    ),
+                    "graph.show_goal": True,
+                    "graph.goal_value": 1.0,
+                    "graph.goal_label": "100% SLA",
+                },
+                description="Focused 90%–100% SLA scale with a 100% reference goal line.",
             ),
         ),
     ),
     PageSpec(
         name="Menu",
         folder="menu",
-        description="Item quantity, sales, mix and gross margin.",
+        description=(
+            "Item KPIs, Top-10 horizontal rankings, and consolidated margin & share breakdown."
+        ),
         cards=(
-            CardSpec("Item quantity sold", "item_quantity.sql", "bar", 0, 0),
+            CardSpec("Total quantity sold", "kpi_item_quantity.sql", "scalar", 0, 0, 6, 4),
             CardSpec(
-                "Item sales amount",
-                "item_sales_amount.sql",
-                "bar",
+                "Total item sales",
+                "kpi_item_sales.sql",
+                "scalar",
+                0,
+                6,
+                size_x=6,
+                size_y=4,
+                settings=currency_scalar_settings("total_item_sales"),
+            ),
+            CardSpec(
+                "Weighted gross margin %",
+                "kpi_gross_margin_pct.sql",
+                "scalar",
                 0,
                 12,
-                settings=rupiah_axis_settings("line_amount", scale=1e-9, suffix=" B", decimals=2),
+                size_x=6,
+                size_y=4,
+                settings=percent_scalar_settings("weighted_gross_margin_pct"),
             ),
+            CardSpec("Active menu items", "kpi_active_items.sql", "scalar", 0, 18, 6, 4),
             CardSpec(
-                "Item sales share",
-                "item_sales_share.sql",
-                "bar",
-                6,
+                "Top 10 items by sales amount",
+                "top_items_sales_amount.sql",
+                "row",
+                4,
                 0,
-                settings=percent_settings("share"),
-            ),
-            CardSpec(
-                "Item gross margin",
-                "item_gross_margin.sql",
-                "table",
-                22,
-                0,
-                24,
-                size_y=11,
-                settings=rupiah_table_settings("line_amount", "line_cogs", "gross_margin"),
-                description=(
-                    "The UNKNOWN menu item is excluded: it has revenue but no cost of goods, so "
-                    "its 100% margin is an artefact."
+                size_x=12,
+                size_y=8,
+                settings=xy_settings(
+                    ["item_name"],
+                    ["line_amount"],
+                    rupiah_axis_settings("line_amount", scale=1e-9, suffix=" B", decimals=2),
                 ),
             ),
             CardSpec(
-                "Item sales share (pie)",
-                "item_sales_share_pie.sql",
-                "pie",
+                "Top 10 items by quantity sold",
+                "top_items_quantity.sql",
+                "row",
+                4,
                 12,
-                0,
-                24,
-                size_y=10,
-                settings=share_pie_settings("item_label", "line_amount"),
-                description=(
-                    "The five largest items and all the rest as Lainnya; each slice shows its "
-                    "percentage."
+                size_x=12,
+                size_y=8,
+                settings=xy_settings(
+                    ["item_name"], ["quantity"], {"graph.y_axis.auto_range": True}
                 ),
             ),
             CardSpec(
                 "Item gross margin %",
                 "item_gross_margin_pct.sql",
-                "bar",
-                6,
+                "row",
                 12,
-                settings=percent_settings("gross_margin_pct"),
+                0,
+                size_x=24,
+                size_y=8,
+                settings=xy_settings(
+                    ["item_name"], ["gross_margin_pct"], percent_settings("gross_margin_pct")
+                ),
                 description=(
-                    "UNKNOWN is excluded: it has no cost of goods, so its 100% margin is an "
-                    "artefact."
+                    "UNKNOWN is excluded because it has no unit cost (100% margin artefact)."
+                ),
+            ),
+            CardSpec(
+                "Item gross margin",
+                "item_gross_margin.sql",
+                "table",
+                20,
+                0,
+                size_x=24,
+                size_y=11,
+                settings={
+                    "column_settings": {
+                        **rupiah_table_settings(
+                            "line_amount", "line_cogs", "gross_margin", mini_bar_col="gross_margin"
+                        )["column_settings"],
+                        '["name","sales_share"]': {"number_style": "percent", "decimals": 1},
+                    }
+                },
+                description=(
+                    "Consolidated menu table with sales share and gross margin (UNKNOWN excluded)."
                 ),
             ),
         ),
@@ -403,36 +630,72 @@ PAGES: Final = (
     PageSpec(
         name="Promo",
         folder="promo",
-        description="Discount rate by promotion, average order value and the lift over no promo.",
+        description=(
+            "Promotional KPIs, discount rates (excluding NONE), AOV table, and diverging AOV lift."
+        ),
         cards=(
+            CardSpec("Promo orders", "kpi_promo_orders.sql", "scalar", 0, 0, 6, 4),
+            CardSpec(
+                "Total discount amount",
+                "kpi_promo_discount.sql",
+                "scalar",
+                0,
+                6,
+                size_x=6,
+                size_y=4,
+                settings=currency_scalar_settings("total_discount_amount"),
+            ),
+            CardSpec(
+                "Overall discount rate",
+                "kpi_promo_discount_rate.sql",
+                "scalar",
+                0,
+                12,
+                size_x=6,
+                size_y=4,
+                settings=percent_scalar_settings("overall_discount_rate"),
+            ),
+            CardSpec(
+                "Promo average order value",
+                "kpi_promo_aov.sql",
+                "scalar",
+                0,
+                18,
+                size_x=6,
+                size_y=4,
+                settings=currency_scalar_settings("promo_aov"),
+            ),
             CardSpec(
                 "Discount rate by promo",
                 "discount_rate_by_promo.sql",
-                "bar",
+                "row",
+                4,
                 0,
-                0,
-                settings={
-                    **percent_settings("discount_rate"),
-                    "graph.x_axis.axis_enabled": "rotate-45",
-                },
+                size_x=12,
+                size_y=8,
+                settings=xy_settings(
+                    ["promo_name"], ["discount_rate"], percent_settings("discount_rate")
+                ),
             ),
             CardSpec(
                 "Promo AOV",
                 "promo_aov.sql",
                 "table",
-                0,
+                4,
                 12,
-                size_y=9,
-                settings=rupiah_table_settings("aov", "aov_without_promo"),
+                size_x=12,
+                size_y=8,
+                settings=rupiah_table_settings("aov", "aov_without_promo", mini_bar_col="aov"),
             ),
             CardSpec(
                 "Promo AOV lift",
                 "promo_aov_lift.sql",
                 "bar",
-                9,
+                12,
                 0,
-                24,
-                settings=percent_settings("aov_lift"),
+                size_x=24,
+                size_y=7,
+                settings=diverging_lift_settings(),
             ),
         ),
     ),
@@ -530,14 +793,7 @@ class Metabase:
         return int(created["id"])
 
     def ensure_card(self, name: str, definition: dict[str, Any]) -> int:
-        """Create the card, or replace the definition of the card with that name.
-
-        Updating matters: the SQL of a card lives in this repository, so re-running the setup after
-        changing a file must change the card, not leave the old query in Metabase. Only the fields
-        this script owns are sent: name, description, display and the SQL, plus the visualization
-        settings of the cards that define them (the rate cards). A chart customised in the UI keeps
-        its settings on every other card.
-        """
+        """Create or update one card with all script-owned query, display, and axis settings."""
         for card in self.search("card"):
             if card.get("name") == name:
                 owned: dict[str, Any] = {
@@ -545,8 +801,6 @@ class Metabase:
                     for key in ("name", "description", "display", "dataset_query")
                     if key in definition
                 }
-                # Only the cards that define settings (the rate cards) own them; a chart customised
-                # in the UI on any other card keeps what the UI put there.
                 if definition.get("visualization_settings"):
                     owned["visualization_settings"] = definition["visualization_settings"]
                 self.request("PUT", f"/card/{card['id']}", owned)
@@ -569,11 +823,7 @@ class Metabase:
 
 
 def archive_retired(client: Metabase) -> list[str]:
-    """Archive the cards this script created before and no longer defines.
-
-    Metabase keeps a card even when no dashboard shows it; archiving takes it out of search and the
-    question list and can be undone from the UI.
-    """
+    """Archive cards created in earlier revisions that this layout no longer defines."""
     archived: list[str] = []
     for card in client.search("card"):
         if card.get("name") in RETIRED:
@@ -584,12 +834,7 @@ def archive_retired(client: Metabase) -> list[str]:
 
 
 def orphan_cards(client: Metabase, database_id: int) -> list[str]:
-    """Cards in the analytics database that neither a page nor `RETIRED` explains.
-
-    Archiving takes a retired card out of the search index; until the index catches up, the name of
-    a card in `RETIRED` is not an orphan. Any other name means the script lost track of a card it
-    created, and the summary must say so.
-    """
+    """Cards in the analytics database that neither a page nor `RETIRED` explains."""
     defined = {card.name for page in PAGES for card in page.cards}
     return sorted(
         str(card["name"])
@@ -600,9 +845,15 @@ def orphan_cards(client: Metabase, database_id: int) -> list[str]:
     )
 
 
-def card_definition(page: PageSpec, card: CardSpec, database_id: int) -> dict[str, Any]:
-    """The Metabase payload of one card, with the SQL read from its file."""
-    sql = (DASHBOARD_HOME / page.folder / card.sql_file).read_text(encoding="utf-8")
+def card_definition(
+    page: PageSpec,
+    card: CardSpec,
+    database_id: int,
+    *,
+    sql_root: Path = DASHBOARD_HOME,
+) -> dict[str, Any]:
+    """The Metabase payload of one card with Year/Month template tags."""
+    sql = (sql_root / page.folder / card.sql_file).read_text(encoding="utf-8")
     return {
         "name": card.name,
         "description": card.description or f"{page.name}: {card.sql_file}",
@@ -611,17 +862,47 @@ def card_definition(page: PageSpec, card: CardSpec, database_id: int) -> dict[st
         "dataset_query": {
             "database": database_id,
             "type": "native",
-            "native": {"query": sql, "template-tags": {}},
+            "native": {"query": sql, "template-tags": TEMPLATE_TAGS},
         },
     }
 
 
-def mart_table_exists(client: Metabase, database_id: int) -> bool:
-    """True when the sales mart table exists in the analytics database.
+def build_dashcards(
+    page: PageSpec,
+    card_ids: list[int],
+    *,
+    year_param_id: str = YEAR_PARAM_ID,
+    month_param_id: str = MONTH_PARAM_ID,
+) -> list[dict[str, Any]]:
+    """Wire Year and Month dashboard parameters onto every card on a page."""
+    return [
+        {
+            "id": -index,
+            "card_id": card_id,
+            "row": card.row,
+            "col": card.col,
+            "size_x": card.size_x,
+            "size_y": card.size_y,
+            "parameter_mappings": [
+                {
+                    "parameter_id": year_param_id,
+                    "card_id": card_id,
+                    "target": ["variable", ["template-tag", "year"]],
+                },
+                {
+                    "parameter_id": month_param_id,
+                    "card_id": card_id,
+                    "target": ["variable", ["template-tag", "month"]],
+                },
+            ],
+            "visualization_settings": {},
+        }
+        for index, (card, card_id) in enumerate(zip(page.cards, card_ids, strict=True), start=1)
+    ]
 
-    The check runs through Metabase's own connection, so it needs nothing beyond the standard
-    library and proves the same role the cards will use can see the table.
-    """
+
+def mart_table_exists(client: Metabase, database_id: int) -> bool:
+    """True when the sales mart table exists in the target PostgreSQL database."""
     _, result = client.request(
         "POST",
         "/dataset",
@@ -635,8 +916,6 @@ def mart_table_exists(client: Metabase, database_id: int) -> bool:
         },
     )
     if result.get("status") != "completed":
-        # A broken connection and a missing table look alike in the rows; do not report the second
-        # when the first is what happened.
         raise RuntimeError(f"the mart check failed: {result.get('error') or result.get('status')}")
     rows = (result.get("data") or {}).get("rows") or []
     return bool(rows and rows[0] and rows[0][0])
@@ -651,10 +930,39 @@ class CardReport:
     problems: list[tuple[str, str]] = field(default_factory=list)
 
 
-def verify_card(client: Metabase, name: str, card_id: int) -> tuple[int, str | None]:
-    """Run one card's query; return (row count, error)."""
+def verify_card(
+    client: Metabase,
+    name: str,
+    card_id: int,
+    *,
+    year: int | None = None,
+    month: int | None = None,
+    year_param_id: str = YEAR_PARAM_ID,
+    month_param_id: str = MONTH_PARAM_ID,
+) -> tuple[int, str | None]:
+    """Run one card query (optionally filtered by Year/Month); return (row count, error)."""
+    params: list[dict[str, Any]] = []
+    if year is not None:
+        params.append(
+            {
+                "id": year_param_id,
+                "type": "number/=",
+                "target": ["variable", ["template-tag", "year"]],
+                "value": [year],
+            }
+        )
+    if month is not None:
+        params.append(
+            {
+                "id": month_param_id,
+                "type": "number/=",
+                "target": ["variable", ["template-tag", "month"]],
+                "value": [month],
+            }
+        )
+    payload = {"parameters": params} if params else None
     try:
-        _, result = client.request("POST", f"/card/{card_id}/query")
+        _, result = client.request("POST", f"/card/{card_id}/query", payload)
     except RuntimeError as error:
         return 0, str(error)
     status = result.get("status")
@@ -667,11 +975,7 @@ def verify_card(client: Metabase, name: str, card_id: int) -> tuple[int, str | N
 def setup_pages(
     client: Metabase, database_id: int
 ) -> tuple[list[tuple[str, int, int]], CardReport]:
-    """Create or update every page and run every card.
-
-    Returns (page name, dashboard id, card count) per page and the card report: how many cards were
-    checked and returned rows, and the (card name, error) pairs of the ones that failed.
-    """
+    """Create or update all 5 JFF pages and verify each card across filter modes."""
     pages: list[tuple[str, int, int]] = []
     report = CardReport()
     for page in PAGES:
@@ -679,29 +983,31 @@ def setup_pages(
         for card in page.cards:
             card_id = client.ensure_card(card.name, card_definition(page, card, database_id))
             card_ids.append(card_id)
-            rows, error = verify_card(client, card.name, card_id)
+            rows_all, err_all = verify_card(client, card.name, card_id)
+            rows_oct, err_oct = verify_card(client, card.name, card_id, year=2026, month=10)
+            rows_nov, err_nov = verify_card(client, card.name, card_id, year=2026, month=11)
             report.checked += 1
-            if error:
-                report.problems.append((card.name, error))
-            elif rows:
+            errs = [e for e in (err_all, err_oct, err_nov) if e]
+            if errs:
+                report.problems.append((card.name, "; ".join(errs)))
+            elif rows_all and rows_oct and rows_nov:
                 report.with_rows += 1
+            else:
+                report.problems.append(
+                    (card.name, f"empty rows (all={rows_all}, oct={rows_oct}, nov={rows_nov})")
+                )
         dashboard = client.ensure_dashboard(page)
-        dashcards = [
+        client.request(
+            "PUT",
+            f"/dashboard/{dashboard['id']}",
             {
-                "id": -index,
-                "card_id": card_id,
-                "row": card.row,
-                "col": card.col,
-                "size_x": card.size_x,
-                "size_y": card.size_y,
-                "parameter_mappings": [],
-                "visualization_settings": {},
-            }
-            for index, (card, card_id) in enumerate(zip(page.cards, card_ids, strict=True), start=1)
-        ]
-        client.request("PUT", f"/dashboard/{dashboard['id']}", {"dashcards": dashcards})
-        LOG.info("dashboard %s (id %s) has %d cards", page.name, dashboard["id"], len(dashcards))
-        pages.append((page.name, int(dashboard["id"]), len(dashcards)))
+                "description": page.description,
+                "parameters": JFF_PARAMETERS,
+                "dashcards": build_dashcards(page, card_ids),
+            },
+        )
+        LOG.info("dashboard %s (id %s) has %d cards", page.name, dashboard["id"], len(card_ids))
+        pages.append((page.name, int(dashboard["id"]), len(card_ids)))
     return pages, report
 
 
@@ -763,7 +1069,8 @@ def main(dry_run: bool) -> int:
     for name, error in report.problems:
         print(f"card {name} failed: {error}")
     print(
-        f"{report.checked} cards checked, {report.with_rows} returned rows, "
+        f"{report.checked} cards checked (all + 2026-10 + 2026-11), "
+        f"{report.with_rows} returned rows in all 3 modes, "
         f"{len(report.problems)} failed, {len(orphans)} orphan"
     )
     return 1 if report.problems or orphans else 0

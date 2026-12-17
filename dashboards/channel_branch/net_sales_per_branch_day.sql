@@ -1,26 +1,31 @@
--- M8: net sales per expected branch-day, the ten strongest and the ten weakest branches. Whole
--- rupiah: the table ranks branches, the decimal part of the average adds nothing. Two blocks in one
--- card keep the comparison on the same scale; the last card of the page stays a table, not 120 bars.
+-- M8: net sales per expected branch-day (top 10 and bottom 10) with branch name and city.
 with per_branch as (
     select
-        branch_key,
+        c.branch_key,
         round(
-            sum(net_amount) filter (where is_expected)::numeric
-            / nullif(count(*) filter (where is_expected), 0)
+            sum(c.net_amount) filter (where c.is_expected)::numeric
+            / nullif(count(*) filter (where c.is_expected), 0)
         )::bigint as net_sales_per_branch_day
-    from mart_branch_coverage
-    where order_date >= date '2026-10-01'
-    group by branch_key
+    from mart_branch_coverage as c
+    where c.order_date >= date '2026-10-01'
+      [[and extract(year from c.order_date) = {{year}}]]
+      [[and extract(month from c.order_date) = {{month}}]]
+    group by c.branch_key
 ),
 ranked as (
     select
         branch_key,
         net_sales_per_branch_day,
-        row_number() over (order by net_sales_per_branch_day desc) as top_rank,
-        row_number() over (order by net_sales_per_branch_day asc) as bottom_rank
+        row_number() over (order by net_sales_per_branch_day desc, branch_key) as top_rank,
+        row_number() over (order by net_sales_per_branch_day asc, branch_key) as bottom_rank
     from per_branch
 )
-select bucket, branch_key, net_sales_per_branch_day
+select
+    top_bottom.bucket,
+    coalesce(b.branch_name, 'Branch ' || top_bottom.branch_key::text) as branch_name,
+    coalesce(b.city, '') as city,
+    coalesce(b.outlet_type, '') as outlet_type,
+    top_bottom.net_sales_per_branch_day
 from (
     select
         'top 10' as bucket,
@@ -34,4 +39,5 @@ from (
     from ranked
     where bottom_rank <= 10
 ) as top_bottom
-order by bucket desc, position
+left join dim_branch as b on b.branch_key = top_bottom.branch_key
+order by top_bottom.bucket desc, top_bottom.position

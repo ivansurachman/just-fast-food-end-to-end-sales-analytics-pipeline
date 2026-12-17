@@ -1,10 +1,10 @@
--- Olist Seller & channel: net sales by channel in BRL (single olist_marketplace channel).
+-- Olist Sales overview & Seller channel: net sales in BRL by payment method.
 select
-    channel_key,
+    payment_method,
     round(sum(net_amount)::numeric / 100.0, 2) as net_sales
-from mart_sales_day_branch_channel
+from mart_payment_day
 where true
   [[and extract(year from order_date) = {{year}}]]
   [[and extract(month from order_date) = {{month}}]]
-group by channel_key
+group by payment_method
 order by net_sales desc

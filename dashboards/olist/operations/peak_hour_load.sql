@@ -1,8 +1,8 @@
--- Olist Operations: peak-hour load per seller (p95 hourly orders, top 20 sellers).
+-- Olist Operations: peak-hour load per seller (top 15) with readable seller name and city.
 select
-    branch_key as seller_key,
-    round(avg(hourly_orders), 1) as average_hourly_orders,
-    percentile_cont(0.95) within group (order by hourly_orders) as peak_hour_orders_p95
+    coalesce(b.branch_name, 'Seller ' || hourly.branch_key::text) as seller_name,
+    round(avg(hourly.hourly_orders), 1) as avg_hourly,
+    percentile_cont(0.95) within group (order by hourly.hourly_orders) as p95_hourly
 from (
     select
         branch_key,
@@ -15,6 +15,7 @@ from (
       [[and extract(month from order_date) = {{month}}]]
     group by 1, 2, 3
 ) as hourly
-group by branch_key
-order by peak_hour_orders_p95 desc, sum(hourly_orders) desc, branch_key
-limit 20
+left join dim_branch as b on b.branch_key = hourly.branch_key
+group by hourly.branch_key, b.branch_name
+order by p95_hourly desc, sum(hourly.hourly_orders) desc, hourly.branch_key
+limit 15
