@@ -136,3 +136,16 @@ Deployed pages:
 
 API verification summary (`dashboards/setup_olist.py`):
 - `15 Olist cards checked (all + 2018-04 + 2018-05), 15 returned rows in all 3 modes, 0 failed`
+
+## 9. BI Dashboard Quick Wins & Structural Redesign (JFF & Olist)
+
+Implemented both Quick Wins and Structural Redesign across the data layer and all 9 Metabase pages (`5` JFF + `4` Olist):
+- **Data layer (`mart_payment_day` + reference dimensions):** Added incremental `dbt/models/marts/mart_payment_day.sql` and synced `dim_branch`, `dim_menu_item`, `dim_promo` into PostgreSQL via `pipelines/load_marts.py` on both stacks:
+  - JFF `analytics` (`analytics_ro`): `mart_sales_day_branch_channel=27410`, `mart_payment_day=293`, `dim_branch=120`, `dim_menu_item=22`, `dim_promo=7`; `dbt test`: `PASS=48 WARN=0 ERROR=0`
+  - Olist `analytics_public` (`analytics_ro`): `mart_sales_day_branch_channel=9547`, `mart_payment_day=177`, `dim_branch=3096`, `dim_menu_item=32952`, `dim_promo=1`; `dbt test`: `PASS=48 WARN=0 ERROR=0`
+- **Dashboard redesign (`dashboards/setup.py` & `dashboards/setup_olist.py`):**
+  - Row-1 KPI `Number` (`scalar`) scorecards (`4` per page) and global `Year` + `Month` parameters across all 9 pages (resolving the `2026-09-30` cross-card mismatch on JFF `Sales overview`).
+  - Horizontal `row` charts for rankings/channels/payment methods, `line` charts for daily order counts, diverging positive/negative colors on `Promo AOV lift`, `Weekday vs Weekend` hourly curve, `100% SLA` goal line on `Branch reporting coverage (90%–100%)`, `show_mini_bar` on ranking tables, and human-readable names via `LEFT JOIN dim_*`.
+- **Metabase API verification (`task-1101`):**
+  - JFF (`dashboards/setup.py`): `43 cards checked (all + 2026-10 + 2026-11), 43 returned rows in all 3 modes, 0 failed, 0 orphan` (`7` replaced cards archived).
+  - Olist (`dashboards/setup_olist.py`): `32 Olist cards checked (all + 2018-04 + 2018-05), 32 returned rows in all 3 modes, 0 failed` (`6` replaced Olist cards archived).
