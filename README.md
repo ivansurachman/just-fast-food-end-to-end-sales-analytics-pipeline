@@ -104,12 +104,15 @@ python tools/run_backfill.py --from-date 2026-10-01 --to-date 2026-10-07
 python dashboards/setup.py
 ```
 
-Optional: to validate the pipeline and dashboards against the isolated real-world **Olist Brazilian E-Commerce** public dataset (61 days, April–May 2018, stored in separate buckets `jff-public-raw`/`jff-public-lake`, DuckDB file `olist.duckdb`, and PostgreSQL database `analytics_public`), run:
+Clean-room notes before running on the same machine:
 
-```
-python tools/run_olist_backfill.py --from-date 2018-04-01 --to-date 2018-05-31
-python dashboards/setup_olist.py
-```
+- **One stack at a time:** If an existing `jff` stack is already running on the host, stop it first
+  with `podman compose down` (without `-v` to keep volumes) because loopback ports (`3000`, `5433`,
+  `8080`, `8333`, `8888`) and the ~7.6 GiB WSL2 VM cannot run two full stacks simultaneously.
+- **Quick Start 7-day filter expectation:** On the 7-day Quick Start (`2026-10-01`..`2026-10-07`),
+  `dashboards/setup.py` completes first-run Metabase admin onboarding and creates all 43 JFF cards
+  cleanly, but `2026-11` monthly filter checks and `Refund rate (closed days only)` (which excludes
+  the newest 9 order dates) return 0 rows until the full 48-day window below is loaded.
 
 Then open `http://localhost:3000` (Metabase, the admin from `.env`), `http://localhost:8080` (Airflow) and
 `http://127.0.0.1:8888/buckets/` (the SeaweedFS file browser).
@@ -133,6 +136,36 @@ state is in `airflow dags details jff_daily` (`is_paused`).
 Every step above ran in the T07 clean-room on 2026-11-23; the order is the corrected one, because that
 run needed two attempts — the dimensions were missing at first, and the DAG boundary had to match the
 days that exist. Report: `docs/verification/T07-hardening.md` section 1.
+
+### Reproduce the full demo scenario (48-day JFF + 61-day Olist)
+
+Starting from step 2 (`podman compose up -d` healthy) with `dimensions` generated, run these steps in
+order to reproduce the exact 75-card demo state across both domains:
+
+```powershell
+# 1. Generate the full 48-day JFF demo window (matches dags/jff_daily.py start_date/end_date, scale 0.1)
+podman compose exec -T airflow-scheduler /opt/venvs/jff/bin/jff-gen dim all `
+    --out s3://jff-raw --s3-endpoint http://seaweedfs:8333
+podman compose exec -T airflow-scheduler /opt/venvs/jff/bin/jff-gen generate `
+    --start 2026-10-01 --end 2026-11-17 --scale 0.1 `
+    --out s3://jff-raw --s3-endpoint http://seaweedfs:8333
+
+# 2. Backfill all 48 JFF days (~25 min vs 45-min script timeout; on slower hosts, split into two
+#    batches: 2026-10-01..2026-10-24, then 2026-10-25..2026-11-17)
+python tools/run_backfill.py --from-date 2026-10-01 --to-date 2026-11-17
+
+# 3. Provision JFF Metabase FIRST (completes first-run admin setup; verifies 43/43 cards in 3 filter modes)
+python dashboards/setup.py
+
+# 4. Install host venv with boto3 (required by tools/run_olist_backfill.py; skip if .venv exists)
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1        # Linux/macOS: source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+
+# 5. Run the isolated 61-day Olist public dataset (Apr–May 2018) and deploy Olist Metabase pages (32/32)
+python tools/run_olist_backfill.py --from-date 2018-04-01 --to-date 2018-05-31
+python dashboards/setup_olist.py
+```
 
 ### Run one new day
 

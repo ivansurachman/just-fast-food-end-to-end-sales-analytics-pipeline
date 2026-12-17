@@ -94,16 +94,25 @@ problems with JFF, while exposing new marketplace edge cases:
 
 ## 4. How to run or extend Olist months
 
-With the Podman stack running (`podman compose up -d`):
+Prerequisites from a clean clone (with the Podman stack running via `podman compose up -d`):
+
+1. **Host Python virtualenv with `boto3`:** unlike the stdlib-only scripts (`tools/gen_env.py`,
+   `tools/run_backfill.py`, `dashboards/setup*.py`), `tools/run_olist_backfill.py` uses `boto3` to
+   upload partitions to SeaweedFS. Create and install the host dev environment first (`python -m venv .venv`,
+   activate it, and run `python -m pip install -r requirements-dev.txt`).
+2. **Metabase initial onboarding:** on a fresh Metabase instance, run `python dashboards/setup.py`
+   before `python dashboards/setup_olist.py` so Metabase's first-run admin setup finishes first.
 
 ```powershell
-# Preview dates without modifying containers (e.g. June 2018)
+# Initial 61-day Olist public scenario (April–May 2018) into isolated buckets, olist.duckdb, and analytics_public
+python tools/run_olist_backfill.py --from-date 2018-04-01 --to-date 2018-05-31
+python dashboards/setup_olist.py
+
+# Preview dates without modifying containers before extending another month (e.g. June 2018)
 python tools/run_olist_backfill.py --from-date 2018-06-01 --to-date 2018-06-30 --dry-run
 
-# Run end-to-end into isolated buckets, olist.duckdb, and analytics_public
+# Extend end-to-end into June 2018 and refresh the 4 Olist Metabase dashboards (32 cards)
 python tools/run_olist_backfill.py --from-date 2018-06-01 --to-date 2018-06-30
-
-# Refresh Olist Metabase dashboards (32 cards across 4 pages)
 python dashboards/setup_olist.py
 ```
 
