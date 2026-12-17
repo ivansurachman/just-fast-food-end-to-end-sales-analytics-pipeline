@@ -99,3 +99,40 @@ Verified row counts and MD5 digests across DuckDB (`/tmp/jff_olist.duckdb`) and 
 | Host `ruff format --check .` | `70 files already formatted` | **PASS** |
 | Host `mypy` | `Success: no issues found in 27 source files` | **PASS** |
 | Host `pytest -q` | `53 passed, 3 skipped in 6.22s` (3 S3 tests skipped without exported creds) | **PASS** (unit scope) |
+
+## 7. Multi-Month Continuation (May 2018) & Persistent Backfill CLI
+
+Added `tools/run_olist_backfill.py` and stabilized `DEFAULT_OPEN_DATE = "2016-09-01"` in `pipelines/adapters/olist_to_raw.py` so incremental continuation across additional Olist months/years preserves earlier `fact_branch_day` rows and writes to persistent `/opt/airflow/duckdb/olist.duckdb`.
+
+Executed May 2018 continuation (`2018-05-01` .. `2018-05-31`):
+```powershell
+.venv\Scripts\python.exe tools/run_olist_backfill.py --from-date 2018-05-01 --to-date 2018-05-31
+```
+
+Observed results:
+- Converted `6873` orders, `7925` items, `24` order changes across `31` days (`128` objects uploaded to `s3://jff-public-raw`)
+- Migrated `/tmp/jff_olist.duckdb` -> `/opt/airflow/duckdb/olist.duckdb` inside persistent volume
+- Stage timings: `bronze=155.6s`, `dbt=375.9s`, `publish=24.5s`
+- `dbt test`: `Done. PASS=48 WARN=0 ERROR=0 SKIP=0 NO-OP=0 TOTAL=48`
+- PostgreSQL `analytics_public` (`mart_sales_day_branch_channel`) after May 2018:
+  `2018-04-01|2018-05-31|9547|13752|198646473` (`13,752` completed orders, `198,646,473` centavos across `9,547` mart rows)
+- Main PostgreSQL `analytics` `mart_sales_day_branch_channel` after May 2018 run: `27410|49|2026-11-17` (**PASS**, untouched)
+
+### Continuing to Other Olist Months or Years
+Run additional windows (`2016-09` .. `2018-10`) from repo root with:
+```powershell
+.venv\Scripts\python.exe tools/run_olist_backfill.py --from-date 2018-06-01 --to-date 2018-06-30
+```
+
+## 8. JFF-Style Metabase Olist Dashboards & `Year`/`Month` Filters
+
+Added `dashboards/olist/` (15 SQL files) and `dashboards/setup_olist.py` targeting `Olist analytics (public)` (`postgres:5432/analytics_public` as `analytics_ro`), mirroring JFF's layout with explicit `graph.dimensions` / `graph.metrics` and optional `Year` + `Month` filters (`[[and extract(year/month from order_date) = {{...}}]]`), while archiving the earlier temporary 1-page dashboard (`id=7`).
+
+Deployed pages:
+- `Olist — Sales overview`: `http://localhost:3000/dashboard/8` (`6` cards)
+- `Olist — Seller and channel`: `http://localhost:3000/dashboard/9` (`2` cards)
+- `Olist — Operations`: `http://localhost:3000/dashboard/10` (`3` cards)
+- `Olist — Products`: `http://localhost:3000/dashboard/11` (`4` cards)
+
+API verification summary (`dashboards/setup_olist.py`):
+- `15 Olist cards checked (all + 2018-04 + 2018-05), 15 returned rows in all 3 modes, 0 failed`
