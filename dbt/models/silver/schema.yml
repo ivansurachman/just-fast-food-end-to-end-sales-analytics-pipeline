@@ -23,7 +23,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ["cash", "qris", "ewallet", "card", "platform_settlement", "unknown"]
+                values: ["cash", "qris", "ewallet", "card", "boleto", "voucher", "platform_settlement", "unknown"]
       - name: branch_id
         data_tests:
           - not_null

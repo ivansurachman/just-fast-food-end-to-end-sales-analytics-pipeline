@@ -7,3 +7,7 @@ platform_settlement,platform_settlement
 tunai,cash
 kartu,card
 e-wallet,ewallet
+credit_card,card
+debit_card,card
+boleto,boleto
+voucher,voucher
