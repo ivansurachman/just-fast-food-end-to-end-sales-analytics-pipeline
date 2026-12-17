@@ -22,6 +22,7 @@ from typing import Final
 
 LOG = logging.getLogger(__name__)
 
+DEFAULT_OPEN_DATE: Final = "2016-09-01"
 OLIST_BASE_URL: Final = "https://raw.githubusercontent.com/olist/work-at-olist-data/master/datasets"
 OLIST_FILES: Final = (
     "olist_orders_dataset.csv",
@@ -146,7 +147,7 @@ def _write_csv(path: Path, header: tuple[str, ...], rows: list[tuple[object, ...
         writer.writerows(rows)
 
 
-def _build_dimensions(src_dir: Path, start_date: str) -> OlistDims:
+def _build_dimensions(src_dir: Path, open_date: str = DEFAULT_OPEN_DATE) -> OlistDims:
     """Build branches (sellers + fallback 0), channels, and menu_items (products)."""
     sellers = sorted(
         _read_csv_rows(src_dir / "olist_sellers_dataset.csv"), key=lambda r: r["seller_id"]
@@ -162,7 +163,7 @@ def _build_dimensions(src_dir: Path, start_date: str) -> OlistDims:
             "America/Sao_Paulo",
             "marketplace",
             "small",
-            start_date,
+            open_date,
         )
     ]
     for idx, row in enumerate(sellers, start=1):
@@ -180,7 +181,7 @@ def _build_dimensions(src_dir: Path, start_date: str) -> OlistDims:
                 "America/Sao_Paulo",
                 "marketplace",
                 "medium",
-                start_date,
+                open_date,
             )
         )
 
@@ -268,6 +269,7 @@ def convert_olist_to_raw(
     *,
     start_date: str,
     end_date: str,
+    open_date: str = DEFAULT_OPEN_DATE,
 ) -> dict[str, object]:
     """Convert Olist CSVs in `[start_date, end_date]` into JFF daily raw CSVs + manifests."""
     start_dt = date.fromisoformat(start_date)
@@ -275,7 +277,7 @@ def convert_olist_to_raw(
     if end_dt < start_dt:
         raise ValueError(f"end_date {end_date} precedes start_date {start_date}")
 
-    dims = _build_dimensions(src_dir, start_date)
+    dims = _build_dimensions(src_dir, open_date=open_date)
     dim_dir = out_dir / "dimensions"
     _write_csv(dim_dir / "branches.csv", BRANCHES_HEADER, dims.branch_rows)
     _write_csv(dim_dir / "channels.csv", CHANNELS_HEADER, dims.channel_rows)
@@ -433,6 +435,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--start", required=True, help="Start date, YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="End date, YYYY-MM-DD")
     parser.add_argument(
+        "--open-date",
+        default=DEFAULT_OPEN_DATE,
+        help=f"Branch open_date for Olist sellers (default: {DEFAULT_OPEN_DATE})",
+    )
+    parser.add_argument(
         "--download", action="store_true", help="Download missing Olist CSVs before converting"
     )
     args = parser.parse_args(argv)
@@ -440,7 +447,13 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     if args.download:
         download_olist(args.src)
-    summary = convert_olist_to_raw(args.src, args.out, start_date=args.start, end_date=args.end)
+    summary = convert_olist_to_raw(
+        args.src,
+        args.out,
+        start_date=args.start,
+        end_date=args.end,
+        open_date=args.open_date,
+    )
     print(json.dumps(summary, indent=2))
     return 0
 

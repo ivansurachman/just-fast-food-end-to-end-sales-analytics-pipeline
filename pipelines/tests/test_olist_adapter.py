@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from pipelines import check_bronze, ingest_bronze
-from pipelines.adapters.olist_to_raw import convert_olist_to_raw
+from pipelines.adapters.olist_to_raw import DEFAULT_OPEN_DATE, convert_olist_to_raw
 
 
 def _write_fixture_csv(path: Path, header: list[str], rows: list[list[object]]) -> None:
@@ -149,3 +149,26 @@ def test_convert_olist_to_raw_and_bronze_ingest(tmp_path: Path) -> None:
             == report["order_changes"]["parquet"]
             == manifest["rows"]["order_changes"]
         )
+
+
+def test_convert_olist_stable_open_date(tmp_path: Path) -> None:
+    src = tmp_path / "olist_src"
+    raw_default = tmp_path / "raw_default"
+    raw_custom = tmp_path / "raw_custom"
+    _make_olist_fixture(src)
+
+    convert_olist_to_raw(src, raw_default, start_date="2018-05-01", end_date="2018-05-02")
+    with (raw_default / "dimensions" / "branches.csv").open(encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    assert rows and all(r["open_date"] == DEFAULT_OPEN_DATE for r in rows)
+
+    convert_olist_to_raw(
+        src,
+        raw_custom,
+        start_date="2018-05-01",
+        end_date="2018-05-02",
+        open_date="2017-01-01",
+    )
+    with (raw_custom / "dimensions" / "branches.csv").open(encoding="utf-8") as handle:
+        custom_rows = list(csv.DictReader(handle))
+    assert custom_rows and all(r["open_date"] == "2017-01-01" for r in custom_rows)
