@@ -6,7 +6,9 @@ storage to Metabase dashboards, keeps a replayable lake, and documents what was 
 was hoped.
 
 - Design, decisions and the window numbers: `docs/pipeline-design.md`
+- Architecture Decision Records (ADRs) with code pointers & 100x scaling: `docs/architecture-decisions.md`
 - What was measured, task by task: `docs/verification/`
+- Public dataset E2E validation (Olist Brazilian E-Commerce): `docs/verification/T10-public-dataset.md`
 - Demo storyline and the one-day procedure: `docs/demo-script.md`
 - Security posture and scan results: `docs/security.md`
 
@@ -281,8 +283,8 @@ Every limitation below has a report behind it.
 - **The Podman machine is rootful** and there are **no backups** and **no TLS**; `docs/security.md` lists
   what that does and does not expose.
 - **CI does not prove the pipeline works end to end.** The GitHub workflow runs lint, types and unit tests;
-  the SeaweedFS tests skip themselves there. End-to-end proof is the clean-room and the T04-T06 reports
-  (T07 sections 1 and 5).
+  the SeaweedFS tests skip themselves there. End-to-end proof is the clean-room, the T04-T06 reports
+  (T07 sections 1 and 5), and the isolated 30-day Olist public dataset run (`docs/verification/T10-public-dataset.md`).
 
 ## Tests
 
