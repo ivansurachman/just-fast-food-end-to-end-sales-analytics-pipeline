@@ -1,6 +1,6 @@
 # Data model (Check Point 1)
 
-Status: **as built, updated 17 Dec 2026**. The gold star schema, the six marts, and the three synced
+Status: **as built, updated 18 Dec 2026**. The gold star schema, the six marts, and the three synced
 reference dimensions in the diagram are the tables the pipeline creates; `fact_dq_daily` is drawn greyed out
 because M18 is deferred and the table does not exist. It began as the Mentoring 1 design; the layer details
 were settled in the Phase 3 pipeline design.
@@ -76,3 +76,34 @@ Channels: `offline_dine_in`, `offline_takeaway`, `grabfood`, `gofood`, `shopeefo
 | M18 | P2 | Quarantine and Late-Arrival Rate | fact_dq_daily and fact_branch_day.late_arrival_orders |
 
 `is_expected` is derived from `dim_branch.open_date`, not from the generator manifest. The manifest is only used by tests to validate data quality checks.
+
+## Realization on public dataset (Olist, 61 days)
+
+The exact same Gold Star Schema and PostgreSQL Serving Marts were validated end-to-end against the real-world **Olist Brazilian E-Commerce** dataset (`2018-04-01` .. `2018-05-31`, 61 consecutive days) in isolated storage (`jff-public-raw`, `jff-public-lake`), DuckDB (`/opt/airflow/duckdb/olist.duckdb`), and PostgreSQL (`analytics_public`) without changing core Silver/Gold/Mart SQL logic. See [public-dataset-olist.md](public-dataset-olist.md) and [T10-public-dataset.md](verification/T10-public-dataset.md) for adapter mappings, parity digests, and verification logs.
+
+### Gold Star Schema realization (JFF vs Olist)
+
+| Gold table | JFF realization (48 dashboard days) | Olist realization (61 days, Apr–May 2018) |
+|---|---|---|
+| `fact_order` | `574,838` rows (grain: `order_id`; `49` lake dates incl. `2026-09-30`) | `13,812` rows (`13,752` completed / `R$ 1,986,464.73`, `39` refunded, `21` cancelled) |
+| `fact_order_item` | `1,399,537` rows (grain: `order_id, line_no`) | `15,900` rows (`0` `UNKNOWN` items; `25` itemless orders assigned to fallback seller) |
+| `fact_branch_day` | `5,760` rows (`48 × 120`, `~99.8%` active branch-days) | `188,856` rows (`61 × 3,096`, `9,547` / `5.06%` active seller-days) |
+| `dim_branch` | `120` branches (`restaurant` & `cloud_kitchen`) | `3,096` sellers (`3,095` sellers + fallback `0` / `OL0000`; `open_date` locked to `2016-09-01`) |
+| `dim_menu_item` | `22` rows (`21` menu items + `UNKNOWN`) | `32,952` rows (`32,951` English-translated SKUs + `UNKNOWN`; `unit_price = 0`, `unit_cost = 0`) |
+| `dim_channel` | `5` channels (`offline_dine_in`, `offline_takeaway`, `grabfood`, `gofood`, `shopeefood`) | `1` channel (`olist_marketplace`) |
+| `dim_promo` | `7` rows (`6` promos + `NONE`) | `1` row (`NONE` fallback only) |
+| `dim_date` | `49` lake dates (`2026-09-30`..`2026-11-17`; `48` dashboard days) | `61` dates (`2018-04-01`..`2018-05-31`) |
+
+### Serving Mart & Reference Dimension realization (`analytics` vs `analytics_public`)
+
+| PostgreSQL table | Domain coverage | JFF (`analytics`) | Olist (`analytics_public`) | Notes |
+|---|---|---|---|---|
+| `mart_sales_day_branch_channel` | `JFF + Olist` | `27,410` rows | `9,547` rows | Powers Sales & Seller/Channel KPIs |
+| `mart_hourly` | `JFF + Olist` | Active | Active | Powers Weekday vs Weekend hourly curves |
+| `mart_item_day` | `JFF + Olist` | Active | Active | `line_cogs = 0` on Olist (no source unit cost) |
+| `mart_promo_day` | `JFF only (NONE in Olist)` | Active | `NONE` fallback only | Olist has no promo entity; Promo BI page omitted |
+| `mart_branch_coverage` | `JFF + Olist` | `5,760` rows | `188,856` rows | `9,547` (`5.06%`) active seller-days in Olist |
+| `mart_payment_day` | `JFF + Olist` | `293` rows | `177` rows | Normalized `card`, `boleto`, `voucher`, `cash`, `e_wallet` |
+| `dim_branch` (ref sync) | `JFF + Olist` | `120` rows | `3,096` rows | Synced via `TRUNCATE + COPY` by `load_marts` |
+| `dim_menu_item` (ref sync) | `JFF + Olist` | `22` rows | `32,952` rows | Synced via `TRUNCATE + COPY` for English SKU labels |
+| `dim_promo` (ref sync) | `JFF + Olist` | `7` rows | `1` row (`NONE`) | Synced via `TRUNCATE + COPY` by `load_marts` |

@@ -33,9 +33,9 @@ Open `http://localhost:3000` (Metabase), `http://localhost:8080` (Airflow), `htt
 6. **Public Olist CLI (optional live proof).** Run one incremental public month in isolated `olist.duckdb`
    and `analytics_public` without touching JFF:
    `python tools/run_olist_backfill.py --from-date 2018-06-01 --to-date 2018-06-30`.
-6. **Lake mirror.** `http://127.0.0.1:8888/buckets/jff-lake/`: silver and gold Parquet per order date,
+7. **Lake mirror.** `http://127.0.0.1:8888/buckets/jff-lake/`: silver and gold Parquet per order date,
    one object per table per day, rewritten in place. Same command over the same window, same objects.
-7. **Recovery.** Delete `jff_duckdb` and re-run the backfill: everything is rebuilt from bronze. That is
+8. **Recovery.** Delete `jff_duckdb` and re-run the backfill: everything is rebuilt from bronze. That is
    the answer to "what if the database is lost".
 
 ## Run one new day (live, 2 minutes)
