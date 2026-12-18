@@ -21,6 +21,13 @@ from the main JFF demo:
 | PostgreSQL database | `analytics` (`analytics_ro`) | `analytics_public` (`analytics_ro`, `SELECT` only) |
 | Metabase dashboards | 5 JFF pages (`43` cards) | 4 Olist pages (`32` cards), connection `Olist analytics (public)` |
 
+### Why Olist was chosen as the public validation dataset
+
+1. **1:1 relational grain match:** Olist's `orders`, `order_items`, `order_payments`, `sellers` (mapped to `branches`), and `products` (mapped to `menu_items`) mirror JFF's header–line–dimension Star Schema grain without altering core Silver, Gold, or Mart SQL.
+2. **Natural lifecycle & delayed events:** `order_approved_at` falling on `D+1` reproduces `late_arrival` orders, while `canceled` and `unavailable` statuses exercise `order_changes` and the 10-day `delete+insert` lookback window.
+3. **Real-world anomalies & long-tail stress test:** Payment totals include shipping (`97.5%` `gross_mismatch`), payment variants (`credit_card`, `debit_card`, `boleto`, `voucher`), `25` itemless orders, `610` uncategorized products, `3,096` sparse sellers (`5.06%` active seller-days), and `32,951` SKUs stress-test the pipeline and BI cardinality handling.
+4. **Official, PII-safe, & reproducible via CLI:** The public `olist/work-at-olist-data` Kaggle release is anonymized, free of PII, and runs deterministically clean-room via a single command (`tools/run_olist_backfill.py`) into isolated `olist.duckdb` and `analytics_public`.
+
 ## 2. How Olist data enters the JFF pipeline
 
 Instead of rewriting `ingest_bronze`, `dbt`, or `load_marts` for a second source, a boundary adapter

@@ -253,9 +253,10 @@ ranking bars joined against synced reference dimensions (`dim_branch`, `dim_menu
 | JFF — Promo | 7 | 4 promo KPIs, discount rate (`NONE` filtered out), diverging `Promo AOV lift` bar (`#48A8C4` / `#EF6C57`) |
 | Olist — 4 pages (`Sales overview` 11, `Seller and channel` 7, `Operations` 7, `Products` 7) | 32 | Reuses the JFF scorecard/filter layout on real public data (Apr–May 2018); replaces high-cardinality product pie with Top-10 categories + Top-25 SKUs |
 
-Screenshots (`Year`/`Month` unfiltered, full-height): `docs/slides/img/dashboard-sales-overview.png`,
-`dashboard-channel-branch.png`, `dashboard-operations.png`, `dashboard-menu.png`, `dashboard-promo.png`,
-`dashboard-olist-seller-channel.png`, and `dashboard-olist-products.png`.
+Screenshots (`Year`/`Month` unfiltered, full-height — 9 pages: 5 JFF + 4 Olist):
+`docs/slides/img/dashboard-sales-overview.png`, `dashboard-channel-branch.png`, `dashboard-operations.png`,
+`dashboard-menu.png`, `dashboard-promo.png`, `dashboard-olist-sales-overview.png`,
+`dashboard-olist-seller-channel.png`, `dashboard-olist-operations.png`, and `dashboard-olist-products.png`.
 
 Deferred, with reasons: **M9** needs a rolling 28-day peer median per branch and region/outlet type;
 **M14** is an order-level beverage attach measure that no current gold table carries; **M18** needs
